@@ -1,0 +1,16 @@
+# Go build output (anchored — don't match cmd/relay/ directory)
+/relay
+/relay-*
+*.test
+*.out
+
+# Local SQLite databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Environment files
+.env
+.env.local
+.env.*.local

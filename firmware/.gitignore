@@ -1,0 +1,11 @@
+# PlatformIO build artifacts
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# clangd / compile DB — both have absolute toolchain paths, regenerate locally
+.clangd
+compile_commands.json
+
+# Secrets — copy include/secrets.h.example -> include/secrets.h and edit
+include/secrets.h
