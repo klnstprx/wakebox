@@ -186,6 +186,89 @@ func mustInsertDevice(t *testing.T, s *Store, id string) {
 	}
 }
 
+func TestDevices_Delete_CascadesToBookmarksAndTargets(t *testing.T) {
+	s := newTestStore(t)
+	mustInsertDevice(t, s, "WB-CASC01")
+	mustInsertDevice(t, s, "WB-KEEP01")
+
+	created := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	if err := s.InsertBookmark(Bookmark{SecretHash: "bm-casc", DeviceID: "WB-CASC01", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertBookmark: %v", err)
+	}
+	if _, err := s.InsertTarget(Target{DeviceID: "WB-CASC01", Label: "Desktop", MAC: "AA:AA:AA:AA:AA:AA", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertTarget: %v", err)
+	}
+	// A second device's bookmark + target must survive the cascade.
+	if err := s.InsertBookmark(Bookmark{SecretHash: "bm-keep", DeviceID: "WB-KEEP01", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertBookmark (keep): %v", err)
+	}
+	if _, err := s.InsertTarget(Target{DeviceID: "WB-KEEP01", Label: "NAS", MAC: "BB:BB:BB:BB:BB:BB", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertTarget (keep): %v", err)
+	}
+
+	deleted, err := s.DeleteDevice("WB-CASC01")
+	if err != nil || !deleted {
+		t.Fatalf("DeleteDevice: got (%v, %v), want (true, nil)", deleted, err)
+	}
+
+	if _, err := s.GetDeviceByID("WB-CASC01"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("device still present: err=%v", err)
+	}
+	if _, err := s.GetBookmarkBySecretHash("bm-casc"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("cascaded bookmark still present: err=%v", err)
+	}
+	if got, _ := s.ListTargetsByDevice("WB-CASC01"); len(got) != 0 {
+		t.Errorf("cascaded targets still present: %+v", got)
+	}
+
+	if _, err := s.GetBookmarkBySecretHash("bm-keep"); err != nil {
+		t.Errorf("other device's bookmark was wrongly removed: %v", err)
+	}
+	if got, _ := s.ListTargetsByDevice("WB-KEEP01"); len(got) != 1 {
+		t.Errorf("other device's targets were wrongly removed: %+v", got)
+	}
+}
+
+func TestDevices_Delete_NotFound(t *testing.T) {
+	s := newTestStore(t)
+	if deleted, err := s.DeleteDevice("WB-MISSING"); err != nil || deleted {
+		t.Errorf("DeleteDevice on missing id: got (%v, %v), want (false, nil)", deleted, err)
+	}
+}
+
+func TestBookmarks_Delete(t *testing.T) {
+	s := newTestStore(t)
+	mustInsertDevice(t, s, "WB-BMDEL")
+	created := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	if err := s.InsertBookmark(Bookmark{SecretHash: "bm-del", DeviceID: "WB-BMDEL", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertBookmark: %v", err)
+	}
+
+	deleted, err := s.DeleteBookmark("bm-del")
+	if err != nil || !deleted {
+		t.Fatalf("DeleteBookmark: got (%v, %v), want (true, nil)", deleted, err)
+	}
+	if _, err := s.GetBookmarkBySecretHash("bm-del"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("bookmark still present: err=%v", err)
+	}
+	// Device must remain.
+	if _, err := s.GetDeviceByID("WB-BMDEL"); err != nil {
+		t.Errorf("device was wrongly removed: %v", err)
+	}
+
+	// Re-delete returns (false, nil).
+	if deleted, err := s.DeleteBookmark("bm-del"); err != nil || deleted {
+		t.Errorf("re-delete: got (%v, %v), want (false, nil)", deleted, err)
+	}
+}
+
+func TestBookmarks_Delete_NotFound(t *testing.T) {
+	s := newTestStore(t)
+	if deleted, err := s.DeleteBookmark("nonexistent"); err != nil || deleted {
+		t.Errorf("DeleteBookmark on missing hash: got (%v, %v), want (false, nil)", deleted, err)
+	}
+}
+
 func TestDevices_InsertAndGetByID(t *testing.T) {
 	s := newTestStore(t)
 

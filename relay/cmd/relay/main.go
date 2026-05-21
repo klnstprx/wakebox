@@ -26,6 +26,10 @@ func main() {
 		runCreateDevice(args)
 	case "create-bookmark":
 		runCreateBookmark(args)
+	case "delete-device":
+		runDeleteDevice(args)
+	case "delete-bookmark":
+		runDeleteBookmark(args)
 	case "help", "-h", "--help":
 		usage(os.Stdout)
 	default:
@@ -50,6 +54,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  serve              run the HTTP relay (default)")
 	fmt.Fprintln(w, "  create-device      provision a new device, print its token")
 	fmt.Fprintln(w, "  create-bookmark    issue a bookmark URL for an existing device")
+	fmt.Fprintln(w, "  delete-device      revoke a device (cascades to its bookmarks + targets)")
+	fmt.Fprintln(w, "  delete-bookmark    revoke a single bookmark URL")
 	fmt.Fprintln(w, "env:")
 	fmt.Fprintln(w, "  WAKEBOX_DB         SQLite path (default 'wakebox.db')")
 	fmt.Fprintln(w, "  WAKEBOX_BASE_URL   base URL for bookmark links (default 'http://localhost:8080')")
@@ -106,6 +112,52 @@ func runCreateBookmark(args []string) {
 		log.Fatalf("create-bookmark: %v", err)
 	}
 	fmt.Printf("%s/d/%s\n", strings.TrimRight(*baseURL, "/"), bm.Secret)
+}
+
+func runDeleteDevice(args []string) {
+	fs := flag.NewFlagSet("delete-device", flag.ExitOnError)
+	deviceID := fs.String("id", "", "device ID, e.g. 'WB-7f3a92xx'")
+	fs.Parse(args)
+	if *deviceID == "" {
+		log.Fatal("--id is required")
+	}
+
+	s := openStore()
+	defer s.Close()
+
+	if err := cli.DeleteDevice(s, *deviceID); err != nil {
+		log.Fatalf("delete-device: %v", err)
+	}
+	fmt.Printf("deleted device %s (bookmarks + targets cascaded)\n", *deviceID)
+}
+
+func runDeleteBookmark(args []string) {
+	fs := flag.NewFlagSet("delete-bookmark", flag.ExitOnError)
+	secret := fs.String("secret", "", "raw bookmark secret, or '-' to read it from stdin (keeps it out of shell history)")
+	fs.Parse(args)
+	if *secret == "" {
+		log.Fatal("--secret is required (use '-' to read from stdin)")
+	}
+
+	raw := *secret
+	if raw == "-" {
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			log.Fatalf("read secret from stdin: %v", err)
+		}
+		raw = strings.TrimSpace(string(b))
+		if raw == "" {
+			log.Fatal("empty secret on stdin")
+		}
+	}
+
+	s := openStore()
+	defer s.Close()
+
+	if err := cli.DeleteBookmark(s, raw); err != nil {
+		log.Fatalf("delete-bookmark: %v", err)
+	}
+	fmt.Println("deleted bookmark")
 }
 
 func openStore() *store.Store {

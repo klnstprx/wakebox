@@ -22,6 +22,20 @@ func (s *Store) InsertBookmark(b Bookmark) error {
 	return err
 }
 
+// DeleteBookmark removes a bookmark by its secret hash. Returns (true, nil)
+// on success, (false, nil) if no row matched.
+func (s *Store) DeleteBookmark(secretHash string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM bookmarks WHERE secret_hash = ?`, secretHash)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (s *Store) TouchBookmark(secretHash string) error {
 	_, err := s.db.Exec(
 		`UPDATE bookmarks SET last_used_at = ? WHERE secret_hash = ?`,

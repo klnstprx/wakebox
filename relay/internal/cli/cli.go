@@ -41,6 +41,32 @@ func CreateDevice(s *store.Store, label string) (CreatedDevice, error) {
 	return CreatedDevice{DeviceID: deviceID, Token: token}, nil
 }
 
+// DeleteDevice removes a device and cascades to its bookmarks and targets.
+// Returns an error wrapping store.ErrNotFound if no device matched.
+func DeleteDevice(s *store.Store, deviceID string) error {
+	deleted, err := s.DeleteDevice(deviceID)
+	if err != nil {
+		return fmt.Errorf("delete device: %w", err)
+	}
+	if !deleted {
+		return fmt.Errorf("device %q: %w", deviceID, store.ErrNotFound)
+	}
+	return nil
+}
+
+// DeleteBookmark removes a single bookmark by its raw URL secret (not the hash).
+// Returns an error wrapping store.ErrNotFound if no bookmark matched.
+func DeleteBookmark(s *store.Store, rawSecret string) error {
+	deleted, err := s.DeleteBookmark(auth.HashToken(rawSecret))
+	if err != nil {
+		return fmt.Errorf("delete bookmark: %w", err)
+	}
+	if !deleted {
+		return fmt.Errorf("bookmark: %w", store.ErrNotFound)
+	}
+	return nil
+}
+
 func CreateBookmark(s *store.Store, deviceID, label string) (CreatedBookmark, error) {
 	if _, err := s.GetDeviceByID(deviceID); err != nil {
 		return CreatedBookmark{}, fmt.Errorf("device %q: %w", deviceID, err)

@@ -78,6 +78,21 @@ func (s *Store) GetDeviceByTokenHash(tokenHash string) (Device, error) {
 	return s.getDevice(`SELECT id, device_token_hash, label, created_at, last_seen FROM devices WHERE device_token_hash = ?`, tokenHash)
 }
 
+// DeleteDevice removes a device by id. Bookmarks and targets owned by the
+// device are wiped by the ON DELETE CASCADE on their device_id foreign keys.
+// Returns (true, nil) on success, (false, nil) if no row matched.
+func (s *Store) DeleteDevice(id string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func (s *Store) getDevice(query string, args ...any) (Device, error) {
 	var (
 		d        Device
