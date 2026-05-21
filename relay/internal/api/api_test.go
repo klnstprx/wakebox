@@ -377,3 +377,49 @@ func TestPollHandler_ReturnsCommand(t *testing.T) {
 		t.Errorf("response target = %q, want %q", resp.Target, cmd.Target)
 	}
 }
+
+func TestHealthz_OK(t *testing.T) {
+	f := newFixture(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal body: %v; body=%q", err, rec.Body.String())
+	}
+	if resp.Status != "ok" {
+		t.Errorf("status field = %q, want %q", resp.Status, "ok")
+	}
+}
+
+func TestHealthz_DBDown(t *testing.T) {
+	f := newFixture(t)
+
+	if err := f.store.Close(); err != nil {
+		t.Fatalf("store.Close: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503; body=%q", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal body: %v; body=%q", err, rec.Body.String())
+	}
+	if resp.Status != "down" {
+		t.Errorf("status field = %q, want %q", resp.Status, "down")
+	}
+}

@@ -29,6 +29,7 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration) http.H
 	r := chi.NewRouter()
 	r.Use(redactingLogger)
 	r.Use(middleware.Recoverer)
+	r.Get("/healthz", healthzHandler(s))
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBearer(s))
 		r.Get("/v1/poll", pollHandler(q, pollTimeout))
@@ -86,6 +87,22 @@ func writeHTML(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	w.Write(body)
+}
+
+// healthzHandler exposes a load-balancer / uptime-check endpoint. 200 when
+// the DB is reachable, 503 when it isn't. No auth — the endpoint reveals
+// only liveness, not configuration.
+func healthzHandler(s *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := s.Ping(); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]string{"status": "down"})
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	}
 }
 
 // pwaHeaders sets response headers required for every PWA endpoint regardless

@@ -1,9 +1,11 @@
 # Slice 2.5 — production deployment of the relay
 
-> **Status: not started.** Goal: get the relay running on a real domain with
-> real TLS and the operational hygiene `SECURITY.md` says v1 needs, so that
-> Slice 3 (pairing) and Slice 4 (OTA) can be built against a real production
-> URL rather than a localhost mock.
+> **Status: in progress.** Phase 0 (Slice 2 leftovers) and Phase A
+> (graceful shutdown + `/healthz`) are complete. Goal: get the relay
+> running on a real domain with real TLS and the operational hygiene
+> `SECURITY.md` says v1 needs, so that Slice 3 (pairing) and Slice 4
+> (OTA) can be built against a real production URL rather than a
+> localhost mock.
 
 ## Headline change
 
@@ -72,7 +74,17 @@ a leaked bookmark in production).
 | 0.2b | `TestCLI_DeleteDevice_CascadesToBookmarksAndTargets` | Create device + bookmark + target, run `delete-device --id WB-…`; all three rows are gone. |
 | 0.2c | Update `USAGE.md §"Revoking access"` to use the new CLI; drop the raw-SQL workaround. |
 
-## Phase A — graceful shutdown + `/healthz` (~2h)
+## Phase A — graceful shutdown + `/healthz` (~2h) ✓ complete
+
+Implemented as: new `internal/server` package with `Run(ctx, ln, h,
+shutdownTimeout)`; `http.Server.BaseContext` cancels in-flight request
+contexts on shutdown so long-poll handlers return 204 promptly instead
+of holding shutdown open for their full `pollTimeout`. `runServe` wires
+`signal.NotifyContext` for SIGINT/SIGTERM. `/healthz` returns JSON
+`{"status":"ok|down"}` based on `store.Ping()`. Smoke-tested: SIGTERM
+with an in-flight long-poll exits in 3ms with exit=0, WAL cleanly
+checkpointed, curl client receives 204.
+
 
 Today `runServe` calls `http.ListenAndServe` directly. `SIGTERM` from systemd
 or `Ctrl-C` kills the process before `s.Close()` runs, leaving the SQLite

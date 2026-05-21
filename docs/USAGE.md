@@ -316,6 +316,17 @@ Tailscale).
 
 ## Operations
 
+### Health checks
+
+```
+GET /healthz
+```
+
+Returns 200 with `{"status":"ok"}` when the DB is reachable, 503 with
+`{"status":"down"}` otherwise. No auth required. Intended for load
+balancers, Cloudflare origin checks, and uptime monitors (UptimeRobot,
+Healthchecks.io). Sub-millisecond on a healthy host.
+
 ### Logs
 
 Stderr. Request lines look like:
@@ -340,6 +351,12 @@ inspect with `sqlite3` or any GUI tool.
 2. `systemctl restart wakebox-relay` (or just kill+restart).
 3. Pending migrations apply automatically on startup.
 
+The relay handles `SIGTERM` and `SIGINT` gracefully: in-flight requests
+are notified via their request context (long-polls return a clean 204
+within milliseconds), the HTTP server stops accepting new connections,
+and SQLite is closed cleanly with the WAL checkpointed before exit. A
+second Ctrl-C aborts hard if shutdown itself ever hangs.
+
 Old firmware keeps working as long as the bearer token still resolves
 to a device row.
 
@@ -348,8 +365,7 @@ to a device row.
 If a firmware token leaks (someone read your `secrets.h`, you flashed
 the wrong board, etc.):
 
-1. `DELETE FROM devices WHERE id = '…'` — this cascades to bookmarks
-   and targets.
+1. `./relay delete-device --id WB-…` — cascades to bookmarks and targets.
 2. `./relay create-device --label "…"` — get a fresh token.
 3. Update `secrets.h`, re-flash.
 4. `./relay create-bookmark …` — issue fresh bookmark URLs to users.

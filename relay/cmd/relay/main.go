@@ -2,18 +2,22 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"flag"
 	"fmt"
 	"io"
 	"log"
-	"net/http"
+	"net"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"wakebox/relay/internal/api"
 	"wakebox/relay/internal/cli"
 	"wakebox/relay/internal/queue"
+	"wakebox/relay/internal/server"
 	"wakebox/relay/internal/store"
 )
 
@@ -66,15 +70,28 @@ func runServe(args []string) {
 	addr := fs.String("addr", ":8080", "listen address")
 	fs.Parse(args)
 
+	// SIGINT / SIGTERM cancel ctx, which triggers graceful shutdown.
+	// stop() restores default signal handling so a second Ctrl-C aborts
+	// hard in case Shutdown itself hangs.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	s := openStore()
 	defer s.Close()
 
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatalf("listen %s: %v", *addr, err)
+	}
+	defer ln.Close()
+
 	q := queue.New()
 	handler := api.NewRouter(q, s, 25*time.Second)
-	log.Printf("relay listening on %s", *addr)
-	if err := http.ListenAndServe(*addr, handler); err != nil {
-		log.Fatalf("server error: %v", err)
+	log.Printf("relay listening on %s", ln.Addr())
+	if err := server.Run(ctx, ln, handler, 10*time.Second); err != nil {
+		log.Fatalf("server: %v", err)
 	}
+	log.Print("relay stopped cleanly")
 }
 
 func runCreateDevice(args []string) {
