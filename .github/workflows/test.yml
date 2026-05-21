@@ -23,3 +23,35 @@ jobs:
       - run: go vet ./...
       - run: make test
       - run: go build ./...
+
+  build:
+    # Only build the deployable artifact for green pushes to main — PR runs
+    # don't need a binary upload (they already proved `go build ./...` works
+    # in the test job).
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: relay/go.mod
+          cache-dependency-path: relay/go.sum
+
+      - name: Cross-compile production binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -ldflags='-s -w' -o relay-linux-amd64 ./cmd/relay
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-linux-amd64
+          path: relay/relay-linux-amd64
+          retention-days: 30
+          if-no-files-found: error

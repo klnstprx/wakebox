@@ -287,30 +287,32 @@ Migrations apply on each start, so deploying a new version is just
 Back up `/var/lib/wakebox/wakebox.db` like any SQLite file — a `cp`
 while idle is fine; for safety use `sqlite3 wakebox.db .backup`.
 
-### VPS / public internet
+### VPS / public internet (production)
 
-This is **not currently supported** in a hardened way. Slice 2
-explicitly excluded production deployment (see `SLICE2_PLAN.md`).
-What's missing:
+Deployed at `https://wakebox.tech` as of Slice 2.5. Reference layout:
 
-- **No TLS.** The relay speaks plain HTTP. Bookmark URLs include the
-  credential in the path, so exposing the HTTP server directly leaks
-  credentials in transit. You need a TLS-terminating reverse proxy
-  (Caddy or nginx) in front before going over the open internet.
-- **No rate limiting.** Brute-forcing a 32-byte random secret is
-  infeasible by entropy alone, but exposing the auth surface without
-  any rate limit is sloppy.
-- **The ESP32 must still be on the target's LAN.** Moving the relay
-  off-LAN doesn't move the magic-packet broadcast — that has to
-  originate inside the broadcast domain. So a public relay still
-  requires the ESP32 inside your home, polling outbound to the public
-  relay over HTTPS.
-- **Cloudflare Tunnel / Tailscale** are reasonable interim answers if
-  you want remote access without DIY TLS. They terminate TLS for you
-  and the relay keeps speaking plain HTTP over the tunnel.
+| Layer | What | Notes |
+|---|---|---|
+| Host | Hetzner Cloud **CX23** in `nbg1` | Debian 13, 2 vCPU / 4 GB / 40 GB NVMe |
+| Hardening | ufw, fail2ban, unattended-upgrades, key-only SSH, non-root admin user, root SSH disabled | ufw allows `:22` from anywhere, `:80/:443` from **Cloudflare edge ranges only** (see `deploy/cf-firewall.sh`) |
+| DNS | Cloudflare zone, proxied (orange cloud) | A + AAAA at apex, CNAME for `www`. Origin IP never exposed in DNS |
+| TLS edge | Cloudflare-issued public cert; mode **Full (strict)** | CF requires a valid origin cert before forwarding — protects against impersonation between CF and origin |
+| TLS origin | Relay binds `:443` directly using a Cloudflare Origin CA cert at `/etc/ssl/wakebox/origin.{crt,key}` | No Caddy/nginx — single Go process. `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the systemd unit lets the `wakebox` user bind <1024 |
+| Edge rate limit | Cloudflare WAF rule on `/d/*` — 10 req/10s per IP, 10s block | Defense in depth on top of the app-layer per-IP unauth bucket from Phase C |
+| Origin lockdown | `/etc/cron.weekly/wakebox-cf-firewall` (from `deploy/cf-firewall.sh`) | Auto-refreshes the ufw allow-list from `cloudflare.com/ips-v4` + `ips-v6` so a discovered origin IP cannot be probed directly |
+| Deploy | `deploy/deploy.sh` from your laptop | Downloads the latest green CI artifact, `scp` + `systemctl restart` + healthz verify. Pass a run ID to roll back |
+| Logs | journald | Structured zerolog JSON. Bookmark secrets redacted to `<redacted>` before logging |
+| Backups | **deferred (E5)** | Will be Hetzner Storage Box via `deploy/backup.sh` + rclone — picked up when there's customer data worth backing up |
 
-Until TLS is wired in, keep the relay on a LAN-only IP (or behind
-Tailscale).
+The ESP32 still has to live on the target machine's LAN. Moving the relay off-LAN doesn't move the magic packet, which has to originate inside the broadcast domain. The ESP polls outbound to `https://wakebox.tech` from inside your home network; TLS validation against the pinned ISRG Root X1 happens client-side on the device (see `firmware/src/main.cpp`).
+
+Operational gotchas worth knowing:
+
+- **`curl https://<origin-IP>` fails from outside CF**. That's the point — direct probing is blocked at the kernel. Always use the hostname. SSH on `:22` is unaffected (still reachable directly).
+- **CF adds a new edge range between weekly refreshes** → traffic from that range gets dropped until the cron fires. Run `sudo /etc/cron.weekly/wakebox-cf-firewall` to refresh on demand.
+- **The full provisioning runbook is in `docs/SLICE2.5_PLAN.md` §"Phase E"**. Reference it if rebuilding the VPS from scratch.
+
+If you'd rather not run your own VPS, **Cloudflare Tunnel** or **Tailscale** are reasonable alternatives — they terminate TLS for you and the relay can stay plain HTTP behind the tunnel. The tradeoff is operating a tunnel daemon and tying the deployment to a vendor's control plane. The setup above (own VPS + CF in front) keeps the relay vendor-portable.
 
 ## Network requirements summary
 
