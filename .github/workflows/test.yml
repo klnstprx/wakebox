@@ -1,0 +1,25 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # Track go.mod so a bump there propagates to CI without editing the workflow.
+          go-version-file: relay/go.mod
+          cache-dependency-path: relay/go.sum
+
+      - run: go vet ./...
+      - run: make test
+      - run: go build ./...
