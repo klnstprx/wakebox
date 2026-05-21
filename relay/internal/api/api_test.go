@@ -615,6 +615,46 @@ func TestRateLimit_UnauthIP_BookmarkRoute(t *testing.T) {
 	}
 }
 
+func TestSecurityTxt_ServedAtWellKnown(t *testing.T) {
+	f := newFixture(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/.well-known/security.txt", nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+		t.Errorf("Content-Type = %q, want %q", got, "text/plain; charset=utf-8")
+	}
+
+	body := rec.Body.String()
+	if !strings.Contains(body, "mailto:security@wakebox.tech") {
+		t.Errorf("body missing Contact line; got:\n%s", body)
+	}
+
+	// RFC 9116 §2.5.5: Expires is required and must be a parseable RFC 3339
+	// timestamp. Find the line and parse it.
+	var expiresLine string
+	for line := range strings.SplitSeq(body, "\n") {
+		if rest, ok := strings.CutPrefix(line, "Expires:"); ok {
+			expiresLine = strings.TrimSpace(rest)
+			break
+		}
+	}
+	if expiresLine == "" {
+		t.Fatalf("body missing required Expires field; got:\n%s", body)
+	}
+	expires, err := time.Parse(time.RFC3339, expiresLine)
+	if err != nil {
+		t.Fatalf("Expires = %q is not RFC 3339: %v", expiresLine, err)
+	}
+	if expires.Before(time.Now()) {
+		t.Errorf("Expires = %s is in the past — refresh the security.txt file", expires)
+	}
+}
+
 func TestRateLimit_PerDeviceWake(t *testing.T) {
 	// Verifies the handler wires deviceID into AllowDeviceWake — the
 	// production-sized 60-burst case is covered in ratelimit_test.go where

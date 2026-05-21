@@ -156,7 +156,7 @@ In force ~2027, mandatory for all connected products sold in EU.
 - **Documentation of security architecture** — this document plus a threat model is a starting point
 - **CE marking** will eventually require security conformance demonstration
 
-Action: publish disclosure policy at `wakebox.io/security` and `/.well-known/security.txt` from day one. Don't sell devices we can't commit to maintaining.
+Action: publish disclosure policy at `wakebox.tech/security` and `/.well-known/security.txt` from day one. Don't sell devices we can't commit to maintaining.
 
 ### GDPR
 
@@ -181,8 +181,8 @@ considered earlier. It's a real benefit of the no-accounts approach.
 
 ## Disclosure policy (sketch)
 
-- Email: `security@wakebox.io`
-- PGP key published at `wakebox.io/.well-known/security.txt`
+- Email: `security@wakebox.tech`
+- PGP key published at `wakebox.tech/.well-known/security.txt`
 - Initial response target: 72h
 - Disclosure window: 90d, negotiable for high-severity
 - Hall of fame credit + swag for valid reports (cash bounty deferred to post-revenue)

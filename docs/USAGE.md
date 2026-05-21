@@ -270,10 +270,16 @@ WantedBy=multi-user.target
 sudo useradd -r -s /usr/sbin/nologin -d /var/lib/wakebox wakebox
 sudo install -d -o wakebox -g wakebox /var/lib/wakebox
 sudo install -m 0755 relay/relay /usr/local/bin/relay
+sudo install -m 0644 deploy/wakebox-relay.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now wakebox-relay
 journalctl -u wakebox-relay -f
 ```
+
+The shipped unit at `deploy/wakebox-relay.service` is the same template as
+the one above, with production environment variables (`WAKEBOX_BASE_URL`,
+`WAKEBOX_TRUST_CF_IP`) baked in. Edit it before `install` if your home
+deployment needs different values.
 
 Migrations apply on each start, so deploying a new version is just
 "copy binary, `systemctl restart wakebox-relay`."

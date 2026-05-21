@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"net"
@@ -26,11 +27,15 @@ type pollResponse struct {
 	Target string `json:"target"`
 }
 
+//go:embed security.txt
+var securityTxt []byte
+
 func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter) http.Handler {
 	r := chi.NewRouter()
 	r.Use(redactingLogger(logger))
 	r.Use(middleware.Recoverer)
 	r.Get("/healthz", healthzHandler(s))
+	r.Get("/.well-known/security.txt", securityTxtHandler())
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBearer(s))
 		r.Get("/v1/poll", pollHandler(q, pollTimeout, logger))
@@ -118,6 +123,17 @@ func writeHTML(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	w.Write(body)
+}
+
+// securityTxtHandler serves the RFC 9116 well-known file. Unauthenticated,
+// stable URL — same tier as /healthz and /static/. Refresh the file's Expires
+// field annually.
+func securityTxtHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Write(securityTxt)
+	}
 }
 
 // healthzHandler exposes a load-balancer / uptime-check endpoint. 200 when

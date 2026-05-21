@@ -1,0 +1,5 @@
+# RFC 9116 security.txt — refresh Expires annually.
+Contact: mailto:security@wakebox.tech
+Expires: 2027-05-21T00:00:00Z
+Preferred-Languages: en
+Policy: https://wakebox.tech/security

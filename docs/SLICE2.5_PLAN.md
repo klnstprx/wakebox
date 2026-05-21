@@ -2,7 +2,8 @@
 
 > **Status: in progress.** Phase 0 (Slice 2 leftovers), Phase A
 > (graceful shutdown + `/healthz`), Phase B (zerolog structured
-> logging), and Phase C (application rate limits) are complete. Goal:
+> logging), Phase C (application rate limits), and Phase D (operational
+> artefacts) are complete. Goal:
 > get the relay running on a real domain with real TLS and the
 > operational hygiene `SECURITY.md` says v1 needs, so that Slice 3
 > (pairing) and Slice 4 (OTA) can be built against a real production
@@ -198,7 +199,34 @@ Implementation:
 - 429 response body is empty; `Retry-After` header set to bucket-reset
   seconds.
 
-## Phase D — operational artefacts (~2h)
+## Phase D — operational artefacts (~2h) ✓ complete
+
+Implemented as: a new top-level `deploy/` directory holding the two
+artefacts that get copied to the VPS, plus an embedded
+`/.well-known/security.txt` endpoint on the relay. `deploy/wakebox-relay.service`
+lifts the `USAGE.md` home-server systemd unit with production-only env
+baked in (`WAKEBOX_BASE_URL=https://wakebox.tech`,
+`WAKEBOX_TRUST_CF_IP=1`); the hardening block (`NoNewPrivileges`,
+`PrivateTmp`, `ProtectSystem=strict`, `ProtectHome`,
+`ReadWritePaths=/var/lib/wakebox`) is unchanged. `deploy/backup.sh` is
+bash with `set -euo pipefail`, configured via four env vars
+(`WAKEBOX_DB`, `WAKEBOX_BACKUP_DIR`, `WAKEBOX_BACKUP_REMOTE`,
+`WAKEBOX_BACKUP_RETENTION_DAYS`); it runs `sqlite3 .backup` for a
+WAL-safe online snapshot, gzips, optionally `rclone copyto`s to the
+configured remote (Hetzner Storage Box via the `[hetzner]` rclone
+config on the VPS), and prunes local backups past the retention
+window. `relay/internal/api/security.txt` is embedded via `//go:embed`
+and served by `securityTxtHandler` mounted at the root router
+alongside `/healthz` and `/static/` — unauthenticated, no rate limit,
+RFC 9116 compliant with `mailto:security@wakebox.tech` and
+`Expires: 2027-05-21T00:00:00Z`. `docs/SECURITY.md §Disclosure policy`
+swapped `wakebox.io` → `wakebox.tech` so the doc and the deployed
+artefact agree on a single contact. `relay/internal/backup/backup_test.go`
+exercises the script end-to-end: insert a sentinel device, run the
+script with `WAKEBOX_BACKUP_REMOTE=` (no rclone), gunzip, reopen via
+`store.New`, and confirm the device survives the round-trip — skipped
+when `bash`/`sqlite3`/`gzip` aren't on PATH. Phase E4 lands the binary
+at the prescribed path.
 
 These are files that live in `deploy/` and get copied to the VPS.
 

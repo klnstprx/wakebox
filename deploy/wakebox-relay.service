@@ -1,0 +1,26 @@
+[Unit]
+Description=WakeBox relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wakebox
+Group=wakebox
+WorkingDirectory=/var/lib/wakebox
+Environment=WAKEBOX_DB=/var/lib/wakebox/wakebox.db
+Environment=WAKEBOX_BASE_URL=https://wakebox.tech
+Environment=WAKEBOX_TRUST_CF_IP=1
+ExecStart=/usr/local/bin/relay serve -addr :8080
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wakebox
+
+[Install]
+WantedBy=multi-user.target
