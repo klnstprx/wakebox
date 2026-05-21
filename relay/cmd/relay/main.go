@@ -59,7 +59,7 @@ func splitArgs(args []string) (string, []string) {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: relay [subcommand] [flags]")
 	fmt.Fprintln(w, "subcommands:")
-	fmt.Fprintln(w, "  serve              run the HTTP relay (default)")
+	fmt.Fprintln(w, "  serve              run the relay (HTTP, or HTTPS when -tls-cert/-tls-key are set)")
 	fmt.Fprintln(w, "  create-device      provision a new device, print its token")
 	fmt.Fprintln(w, "  create-bookmark    issue a bookmark URL for an existing device")
 	fmt.Fprintln(w, "  delete-device      revoke a device (cascades to its bookmarks + targets)")
@@ -73,9 +73,16 @@ func usage(w io.Writer) {
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", ":8080", "listen address")
+	tlsCert := fs.String("tls-cert", "", "PEM cert file (set together with -tls-key to serve HTTPS)")
+	tlsKey := fs.String("tls-key", "", "PEM private key file")
 	fs.Parse(args)
 
 	logger := newServerLogger()
+
+	useTLS := *tlsCert != ""
+	if useTLS != (*tlsKey != "") {
+		logger.Fatal().Msg("-tls-cert and -tls-key must be set together")
+	}
 
 	// SIGINT / SIGTERM cancel ctx, which triggers graceful shutdown.
 	// stop() restores default signal handling so a second Ctrl-C aborts
@@ -86,7 +93,15 @@ func runServe(args []string) {
 	s := openStore()
 	defer s.Close()
 
-	ln, err := net.Listen("tcp", *addr)
+	var (
+		ln  net.Listener
+		err error
+	)
+	if useTLS {
+		ln, err = server.ListenTLS(*addr, *tlsCert, *tlsKey)
+	} else {
+		ln, err = net.Listen("tcp", *addr)
+	}
 	if err != nil {
 		logger.Fatal().Err(err).Str("addr", *addr).Msg("listen")
 	}
@@ -100,7 +115,10 @@ func runServe(args []string) {
 	limiter := ratelimit.New(rlCfg)
 	defer limiter.Close()
 	handler := api.NewRouter(q, s, 25*time.Second, logger, limiter)
-	logger.Info().Stringer("addr", ln.Addr()).Msg("relay listening")
+	logger.Info().
+		Stringer("addr", ln.Addr()).
+		Bool("tls", useTLS).
+		Msg("relay listening")
 	if err := server.Run(ctx, ln, handler, 10*time.Second); err != nil {
 		logger.Fatal().Err(err).Msg("server")
 	}
