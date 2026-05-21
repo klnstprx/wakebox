@@ -1,11 +1,12 @@
 # Slice 2.5 — production deployment of the relay
 
-> **Status: in progress.** Phase 0 (Slice 2 leftovers) and Phase A
-> (graceful shutdown + `/healthz`) are complete. Goal: get the relay
-> running on a real domain with real TLS and the operational hygiene
-> `SECURITY.md` says v1 needs, so that Slice 3 (pairing) and Slice 4
-> (OTA) can be built against a real production URL rather than a
-> localhost mock.
+> **Status: in progress.** Phase 0 (Slice 2 leftovers), Phase A
+> (graceful shutdown + `/healthz`), Phase B (zerolog structured
+> logging), and Phase C (application rate limits) are complete. Goal:
+> get the relay running on a real domain with real TLS and the
+> operational hygiene `SECURITY.md` says v1 needs, so that Slice 3
+> (pairing) and Slice 4 (OTA) can be built against a real production
+> URL rather than a localhost mock.
 
 ## Headline change
 
@@ -114,11 +115,23 @@ _ = srv.Shutdown(ctx)
 `/healthz` skips the auth middleware (mounted directly on the root router)
 and just calls `store.Ping()`.
 
-## Phase B — structured logging (zerolog) (~2h)
+## Phase B — structured logging (zerolog) (~2h) ✓ complete
 
-`GUIDELINES.md` calls for `zerolog`; the relay currently uses `log.Printf`.
-Move now while the surface is small (one `redactingLogger` middleware + a
-handful of error sites).
+Implemented as: `cmd/relay/main.go runServe` constructs a single
+`zerolog.Logger` (ConsoleWriter when stderr is a TTY via `mattn/go-isatty`,
+JSON otherwise) and passes it by value through `api.NewRouter` →
+`redactingLogger` (now a closure factory) → the three handler factories
+that log render/encode failures → `auth.WithBookmark` for the
+TouchBookmark warn. The request-log line is now structured with `method`,
+`path` (redacted), `status`, `duration` fields rather than an
+unstructured Printf string. CLI subcommand fatals (`create-device`,
+`delete-bookmark`, etc.) intentionally stay on stdlib `log.Fatalf` so
+users see plain stderr output without JSON wrapping. Smoke-verified:
+TTY → coloured key=value lines; non-TTY (stderr piped) → JSON parseable
+with `jq`; bookmark secret grep-count in log output = 0.
+
+
+
 
 | Step | Test | Behavior |
 |---|---|---|
@@ -133,7 +146,34 @@ Implementation notes:
 - Keep the redact rule on `path`. Never log the `Authorization` header
   value or any field that could contain the bookmark secret.
 
-## Phase C — rate limits (~3h)
+## Phase C — rate limits (~3h) ✓ complete
+
+Implemented as: new `internal/ratelimit` package wrapping
+`golang.org/x/time/rate.Limiter` with one shared `map[string]*entry`
+keyed by `<scope>:<key>` and a background GC goroutine that prunes
+entries idle > `GCMaxIdle`. Three named methods (`AllowBookmarkWake`,
+`AllowUnauthIP`, `AllowDeviceWake`) make call sites self-documenting;
+each returns `(allowed, retryAfter)` using `ReserveN` +
+`CancelAt`-on-deny so denied checks don't consume tokens.
+`Limiter.ClientIP(r)` returns the host of `r.RemoteAddr` by default and
+honors `CF-Connecting-IP` only when `WAKEBOX_TRUST_CF_IP=1` is set —
+default off so a deploy without Cloudflare in front can't be tricked
+into bucketing by a spoofed header. `auth.WithBookmark` gained a third
+`notFound http.HandlerFunc` param so the `api` package can layer the
+unauth-IP bucket on top of bookmark lookups without leaking `ratelimit`
+into the `auth` package. `pwaWakeHandler` checks bookmark-wake first
+(shorter window catches double-taps without burning the per-device
+budget) then device-wake at the top of the handler. 429 responses set
+`Retry-After: <seconds-ceiled>`. Production rates come from
+`ratelimit.ProductionConfig()` and match `SECURITY.md §Mitigations`:
+1 wake/5s/bookmark, 10 req/min/unauthed-IP, 60 wakes/hr/device.
+Smoke-verified end-to-end: rapid double-wake → 202 then 429 with
+`Retry-After: 5`; 11 bogus URLs → 10 × 404 then 429 with `Retry-After:
+6`; with `WAKEBOX_TRUST_CF_IP=1`, requests carrying distinct
+`CF-Connecting-IP` headers drain independent buckets; SIGTERM still
+exits cleanly with the bookmark secret never appearing in the log.
+
+
 
 Three buckets per `SECURITY.md §Mitigations per surface`:
 

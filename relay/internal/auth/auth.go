@@ -4,18 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"log"
 	"net/http"
 	"strings"
 
 	"wakebox/relay/internal/store"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog"
 )
 
 type ctxKey int
 
-const deviceIDKey ctxKey = 0
+const (
+	deviceIDKey ctxKey = iota
+	bookmarkHashKey
+)
 
 const (
 	HeaderAuthorization = "Authorization"
@@ -24,6 +27,14 @@ const (
 
 func DeviceID(ctx context.Context) string {
 	v, _ := ctx.Value(deviceIDKey).(string)
+	return v
+}
+
+// BookmarkHash returns the HashToken of the bookmark secret authenticated by
+// WithBookmark, or "" if the request didn't pass through that middleware.
+// Lets downstream handlers key per-bookmark state without re-hashing.
+func BookmarkHash(ctx context.Context) string {
+	v, _ := ctx.Value(bookmarkHashKey).(string)
 	return v
 }
 
@@ -51,26 +62,31 @@ func WithBearer(s *store.Store) func(http.Handler) http.Handler {
 	}
 }
 
-func WithBookmark(s *store.Store) func(http.Handler) http.Handler {
+// WithBookmark authenticates `/d/{secret}/...` routes. On lookup failure
+// (unknown secret) it calls notFound instead of writing 404 inline, so
+// callers can layer additional concerns (e.g. an unauth-IP rate limit that
+// returns 429 once the bucket is drained).
+func WithBookmark(s *store.Store, logger zerolog.Logger, notFound http.HandlerFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			secret := chi.URLParam(r, "secret")
 			if secret == "" {
-				http.NotFound(w, r)
+				notFound(w, r)
 				return
 			}
 			hash := HashToken(secret)
 			bm, err := s.GetBookmarkBySecretHash(hash)
 			if err != nil {
-				http.NotFound(w, r)
+				notFound(w, r)
 				return
 			}
 			// Best-effort: failing to refresh last_used_at must not block the
 			// request, so log and continue.
 			if err := s.TouchBookmark(hash); err != nil {
-				log.Printf("touch bookmark: %v", err)
+				logger.Warn().Err(err).Msg("touch bookmark")
 			}
 			ctx := context.WithValue(r.Context(), deviceIDKey, bm.DeviceID)
+			ctx = context.WithValue(ctx, bookmarkHashKey, hash)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

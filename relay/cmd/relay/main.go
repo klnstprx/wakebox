@@ -17,8 +17,12 @@ import (
 	"wakebox/relay/internal/api"
 	"wakebox/relay/internal/cli"
 	"wakebox/relay/internal/queue"
+	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/server"
 	"wakebox/relay/internal/store"
+
+	"github.com/mattn/go-isatty"
+	"github.com/rs/zerolog"
 )
 
 func main() {
@@ -61,14 +65,17 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  delete-device      revoke a device (cascades to its bookmarks + targets)")
 	fmt.Fprintln(w, "  delete-bookmark    revoke a single bookmark URL")
 	fmt.Fprintln(w, "env:")
-	fmt.Fprintln(w, "  WAKEBOX_DB         SQLite path (default 'wakebox.db')")
-	fmt.Fprintln(w, "  WAKEBOX_BASE_URL   base URL for bookmark links (default 'http://localhost:8080')")
+	fmt.Fprintln(w, "  WAKEBOX_DB             SQLite path (default 'wakebox.db')")
+	fmt.Fprintln(w, "  WAKEBOX_BASE_URL       base URL for bookmark links (default 'http://localhost:8080')")
+	fmt.Fprintln(w, "  WAKEBOX_TRUST_CF_IP=1  trust CF-Connecting-IP for client IP (set only when behind Cloudflare)")
 }
 
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", ":8080", "listen address")
 	fs.Parse(args)
+
+	logger := newServerLogger()
 
 	// SIGINT / SIGTERM cancel ctx, which triggers graceful shutdown.
 	// stop() restores default signal handling so a second Ctrl-C aborts
@@ -81,17 +88,34 @@ func runServe(args []string) {
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		log.Fatalf("listen %s: %v", *addr, err)
+		logger.Fatal().Err(err).Str("addr", *addr).Msg("listen")
 	}
 	defer ln.Close()
 
 	q := queue.New()
-	handler := api.NewRouter(q, s, 25*time.Second)
-	log.Printf("relay listening on %s", ln.Addr())
-	if err := server.Run(ctx, ln, handler, 10*time.Second); err != nil {
-		log.Fatalf("server: %v", err)
+	rlCfg := ratelimit.ProductionConfig()
+	if os.Getenv("WAKEBOX_TRUST_CF_IP") == "1" {
+		rlCfg.TrustCFConnectingIP = true
 	}
-	log.Print("relay stopped cleanly")
+	limiter := ratelimit.New(rlCfg)
+	defer limiter.Close()
+	handler := api.NewRouter(q, s, 25*time.Second, logger, limiter)
+	logger.Info().Stringer("addr", ln.Addr()).Msg("relay listening")
+	if err := server.Run(ctx, ln, handler, 10*time.Second); err != nil {
+		logger.Fatal().Err(err).Msg("server")
+	}
+	logger.Info().Msg("relay stopped cleanly")
+}
+
+// newServerLogger builds the process-wide logger for server mode. ConsoleWriter
+// for an attached terminal (developer running ./relay serve), JSON otherwise
+// (systemd → journald, log shipper, anything that parses).
+func newServerLogger() zerolog.Logger {
+	var w io.Writer = os.Stderr
+	if isatty.IsTerminal(os.Stderr.Fd()) {
+		w = zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339}
+	}
+	return zerolog.New(w).With().Timestamp().Logger()
 }
 
 func runCreateDevice(args []string) {

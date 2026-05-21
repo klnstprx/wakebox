@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -14,7 +15,10 @@ import (
 	"wakebox/relay/internal/api"
 	"wakebox/relay/internal/auth"
 	"wakebox/relay/internal/queue"
+	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/store"
+
+	"github.com/rs/zerolog"
 )
 
 func wakeURL(secret string, id int64) string {
@@ -31,9 +35,28 @@ type fixture struct {
 	router http.Handler
 	queue  *queue.Queue
 	store  *store.Store
+	logBuf *bytes.Buffer
 }
 
-func newFixture(t *testing.T) *fixture {
+// fixtureOpt customises a fixture before its router is built. The default
+// limiter is wide enough not to throttle anything; rate-limit tests use
+// withRateLimit to swap in tighter windows.
+type fixtureOpt func(*fixtureConfig)
+
+type fixtureConfig struct {
+	rlCfg ratelimit.Config
+}
+
+func withRateLimit(cfg ratelimit.Config) fixtureOpt {
+	return func(fc *fixtureConfig) { fc.rlCfg = cfg }
+}
+
+// permissiveRateLimit is the default for tests that don't care about
+// throttling: every Allow* always returns ok because the per-bucket "every"
+// fields are zero (the limiter short-circuits in that case).
+func permissiveRateLimit() ratelimit.Config { return ratelimit.Config{} }
+
+func newFixture(t *testing.T, opts ...fixtureOpt) *fixture {
 	t.Helper()
 	s, err := store.New(":memory:")
 	if err != nil {
@@ -56,11 +79,21 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("InsertBookmark: %v", err)
 	}
 
+	fc := &fixtureConfig{rlCfg: permissiveRateLimit()}
+	for _, opt := range opts {
+		opt(fc)
+	}
+	limiter := ratelimit.New(fc.rlCfg)
+	t.Cleanup(limiter.Close)
+
+	logBuf := &bytes.Buffer{}
+	logger := zerolog.New(logBuf)
 	q := queue.New()
 	return &fixture{
-		router: api.NewRouter(q, s, 50*time.Millisecond),
+		router: api.NewRouter(q, s, 50*time.Millisecond, logger, limiter),
 		queue:  q,
 		store:  s,
+		logBuf: logBuf,
 	}
 }
 
@@ -421,5 +454,187 @@ func TestHealthz_DBDown(t *testing.T) {
 	}
 	if resp.Status != "down" {
 		t.Errorf("status field = %q, want %q", resp.Status, "down")
+	}
+}
+
+func TestRequestLogger_RedactsBookmarkSecret(t *testing.T) {
+	f := newFixture(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/d/"+bookmarkSecret, nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+
+	out := f.logBuf.Bytes()
+	if bytes.Contains(out, []byte(bookmarkSecret)) {
+		t.Errorf("log output leaked bookmark secret %q\noutput=%s", bookmarkSecret, out)
+	}
+	if !bytes.Contains(out, []byte("<redacted>")) {
+		t.Errorf("log output missing redaction marker; got %s", out)
+	}
+}
+
+func TestRequestLogger_RecordsRequestFields(t *testing.T) {
+	f := newFixture(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/d/"+bookmarkSecret, nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+
+	var entry map[string]any
+	for line := range bytes.SplitSeq(bytes.TrimSpace(f.logBuf.Bytes()), []byte("\n")) {
+		var m map[string]any
+		if err := json.Unmarshal(line, &m); err != nil {
+			t.Fatalf("log line not JSON: %v\nline=%s", err, line)
+		}
+		if _, ok := m["method"]; ok {
+			entry = m
+			break
+		}
+	}
+	if entry == nil {
+		t.Fatalf("no log line with method field found\noutput=%s", f.logBuf.Bytes())
+	}
+
+	if got, _ := entry["method"].(string); got != http.MethodGet {
+		t.Errorf("method = %q, want GET", got)
+	}
+	if got, _ := entry["path"].(string); !strings.Contains(got, "<redacted>") {
+		t.Errorf("path = %q, want it to contain <redacted>", got)
+	}
+	if _, ok := entry["status"].(float64); !ok {
+		t.Errorf("status field missing or not numeric: %v", entry["status"])
+	}
+	if _, ok := entry["duration"].(float64); !ok {
+		t.Errorf("duration field missing or not numeric: %v", entry["duration"])
+	}
+}
+
+// insertWakeTarget seeds a target for the fixture's bookmark device and
+// returns its ID. Shared by the rate-limit tests below.
+func insertWakeTarget(t *testing.T, f *fixture) int64 {
+	t.Helper()
+	id, err := f.store.InsertTarget(store.Target{
+		DeviceID:  deviceID,
+		Label:     "Desktop",
+		MAC:       "AA:BB:CC:DD:EE:FF",
+		CreatedAt: time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("InsertTarget: %v", err)
+	}
+	return id
+}
+
+func wakeRequest(t *testing.T, f *fixture, targetID int64) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, wakeURL(bookmarkSecret, targetID), nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	// Drain any queued command so the next wake sees an empty queue and
+	// doesn't fill it (the fixture queue has finite capacity per device).
+	if rec.Code == http.StatusAccepted {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		_, _ = f.queue.Wait(ctx, deviceID)
+		cancel()
+	}
+	return rec
+}
+
+func TestRateLimit_BookmarkWakeDebounce(t *testing.T) {
+	cfg := permissiveRateLimit()
+	cfg.BookmarkWakeEvery = 50 * time.Millisecond
+	cfg.BookmarkWakeBurst = 1
+	f := newFixture(t, withRateLimit(cfg))
+	targetID := insertWakeTarget(t, f)
+
+	if rec := wakeRequest(t, f, targetID); rec.Code != http.StatusAccepted {
+		t.Fatalf("first wake: status = %d, want 202; body=%q", rec.Code, rec.Body.String())
+	}
+	rec := wakeRequest(t, f, targetID)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second wake within window: status = %d, want 429", rec.Code)
+	}
+	if got := rec.Header().Get("Retry-After"); got == "" {
+		t.Errorf("Retry-After header missing on 429")
+	}
+}
+
+func TestRateLimit_BookmarkWakeDebounce_AfterWindow(t *testing.T) {
+	cfg := permissiveRateLimit()
+	cfg.BookmarkWakeEvery = 50 * time.Millisecond
+	cfg.BookmarkWakeBurst = 1
+	f := newFixture(t, withRateLimit(cfg))
+	targetID := insertWakeTarget(t, f)
+
+	if rec := wakeRequest(t, f, targetID); rec.Code != http.StatusAccepted {
+		t.Fatalf("first wake: status = %d, want 202", rec.Code)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if rec := wakeRequest(t, f, targetID); rec.Code != http.StatusAccepted {
+		t.Fatalf("wake after window: status = %d, want 202; Retry-After=%q",
+			rec.Code, rec.Header().Get("Retry-After"))
+	}
+}
+
+func TestRateLimit_UnauthIP_BookmarkRoute(t *testing.T) {
+	cfg := permissiveRateLimit()
+	cfg.UnauthIPEvery = time.Second
+	cfg.UnauthIPBurst = 10
+	f := newFixture(t, withRateLimit(cfg))
+
+	const bogus = "does-not-exist-secret-xyz"
+	// Burst many: first 10 → 404, 11th → 429.
+	for i := range cfg.UnauthIPBurst {
+		req := httptest.NewRequest(http.MethodGet, "/d/"+bogus, nil)
+		rec := httptest.NewRecorder()
+		f.router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("attempt %d/%d: status = %d, want 404",
+				i+1, cfg.UnauthIPBurst, rec.Code)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/d/"+bogus, nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("attempt %d (over burst): status = %d, want 429",
+			cfg.UnauthIPBurst+1, rec.Code)
+	}
+	if got := rec.Header().Get("Retry-After"); got == "" {
+		t.Errorf("Retry-After header missing on 429")
+	}
+
+	// A valid bookmark on the same IP must still go through — the unauth
+	// bucket is only consumed when bookmark lookup fails.
+	req = httptest.NewRequest(http.MethodGet, "/d/"+bookmarkSecret, nil)
+	rec = httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("valid bookmark from same IP: status = %d, want 200 (bucket must not throttle authed users)",
+			rec.Code)
+	}
+}
+
+func TestRateLimit_PerDeviceWake(t *testing.T) {
+	// Verifies the handler wires deviceID into AllowDeviceWake — the
+	// production-sized 60-burst case is covered in ratelimit_test.go where
+	// it doesn't pay router+sqlite+queue cost per iteration. BookmarkWake
+	// stays at Every=0 so the debounce doesn't deny the second wake first.
+	cfg := permissiveRateLimit()
+	cfg.DeviceWakeEvery = time.Hour
+	cfg.DeviceWakeBurst = 2
+	f := newFixture(t, withRateLimit(cfg))
+	targetID := insertWakeTarget(t, f)
+
+	for i := range cfg.DeviceWakeBurst {
+		if rec := wakeRequest(t, f, targetID); rec.Code != http.StatusAccepted {
+			t.Fatalf("wake %d/%d: status = %d, want 202; body=%q",
+				i+1, cfg.DeviceWakeBurst, rec.Code, rec.Body.String())
+		}
+	}
+	rec := wakeRequest(t, f, targetID)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("wake %d (over device burst): status = %d, want 429",
+			cfg.DeviceWakeBurst+1, rec.Code)
 	}
 }

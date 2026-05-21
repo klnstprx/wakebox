@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -14,50 +13,82 @@ import (
 
 	"wakebox/relay/internal/auth"
 	"wakebox/relay/internal/queue"
+	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/store"
 	"wakebox/relay/internal/ui"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/rs/zerolog"
 )
 
 type pollResponse struct {
 	Target string `json:"target"`
 }
 
-func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration) http.Handler {
+func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter) http.Handler {
 	r := chi.NewRouter()
-	r.Use(redactingLogger)
+	r.Use(redactingLogger(logger))
 	r.Use(middleware.Recoverer)
 	r.Get("/healthz", healthzHandler(s))
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBearer(s))
-		r.Get("/v1/poll", pollHandler(q, pollTimeout))
+		r.Get("/v1/poll", pollHandler(q, pollTimeout, logger))
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(auth.WithBookmark(s))
+		r.Use(auth.WithBookmark(s, logger, onUnknownBookmark(limiter)))
 		r.Use(pwaHeaders)
-		r.Get("/d/{secret}", dashboardHandler(s))
-		r.Post("/d/{secret}/wake/{id}", pwaWakeHandler(q, s))
-		r.Post("/d/{secret}/targets", addTargetHandler(s))
+		r.Get("/d/{secret}", dashboardHandler(s, logger))
+		r.Post("/d/{secret}/wake/{id}", pwaWakeHandler(q, s, limiter))
+		r.Post("/d/{secret}/targets", addTargetHandler(s, logger))
 		r.Delete("/d/{secret}/targets/{id}", deleteTargetHandler(s))
 	})
 	r.Mount("/static/", ui.StaticHandler())
 	return r
 }
 
+// onUnknownBookmark is the notFound callback passed to auth.WithBookmark. It
+// consumes the per-IP unauthenticated bucket: while there's budget, return a
+// plain 404 (the same response the user would see for a real typo); once the
+// bucket is drained, return 429 to a scanner trying to brute-force secrets.
+// Valid bookmarks never reach this path so legitimate users are never
+// throttled by it.
+func onUnknownBookmark(limiter *ratelimit.Limiter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ip := limiter.ClientIP(r)
+		if ok, retry := limiter.AllowUnauthIP(ip); !ok {
+			write429(w, retry)
+			return
+		}
+		http.NotFound(w, r)
+	}
+}
+
+func write429(w http.ResponseWriter, retry time.Duration) {
+	secs := max(int((retry+time.Second-1)/time.Second), 1)
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	w.WriteHeader(http.StatusTooManyRequests)
+}
+
 // redactingLogger replaces chi's default Logger. The default writes the full
-// request URL — including /d/<bookmark-secret>/... — to stdout, which would
-// hand a working credential to anyone with log access.
-func redactingLogger(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-		start := time.Now()
-		defer func() {
-			log.Printf("%s %s %d %s", r.Method, redactPath(r.URL.Path), ww.Status(), time.Since(start))
-		}()
-		next.ServeHTTP(ww, r)
-	})
+// request URL — including /d/<bookmark-secret>/... — which would hand a
+// working credential to anyone with log access.
+func redactingLogger(logger zerolog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			start := time.Now()
+			defer func() {
+				logger.Info().
+					Str("method", r.Method).
+					Str("path", redactPath(r.URL.Path)).
+					Int("status", ww.Status()).
+					Dur("duration", time.Since(start)).
+					Send()
+			}()
+			next.ServeHTTP(ww, r)
+		})
+	}
 }
 
 func redactPath(p string) string {
@@ -117,7 +148,7 @@ func pwaHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func dashboardHandler(s *store.Store) http.HandlerFunc {
+func dashboardHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		targets, err := s.ListTargetsByDevice(auth.DeviceID(r.Context()))
 		if err != nil {
@@ -132,7 +163,7 @@ func dashboardHandler(s *store.Store) http.HandlerFunc {
 
 		var buf bytes.Buffer
 		if err := ui.RenderDashboard(&buf, ui.Dashboard{Secret: secret, Rows: rows}); err != nil {
-			log.Printf("render dashboard: %v", err)
+			logger.Warn().Err(err).Msg("render dashboard")
 			http.Error(w, "render dashboard", http.StatusInternalServerError)
 			return
 		}
@@ -140,7 +171,7 @@ func dashboardHandler(s *store.Store) http.HandlerFunc {
 	}
 }
 
-func addTargetHandler(s *store.Store) http.HandlerFunc {
+func addTargetHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "invalid form", http.StatusBadRequest)
@@ -174,7 +205,7 @@ func addTargetHandler(s *store.Store) http.HandlerFunc {
 
 		var buf bytes.Buffer
 		if err := ui.RenderTargetRow(&buf, ui.RowFromTarget(t, chi.URLParam(r, "secret"))); err != nil {
-			log.Printf("render target row: %v", err)
+			logger.Warn().Err(err).Msg("render target row")
 			http.Error(w, "render target row", http.StatusInternalServerError)
 			return
 		}
@@ -204,14 +235,26 @@ func deleteTargetHandler(s *store.Store) http.HandlerFunc {
 	}
 }
 
-func pwaWakeHandler(q *queue.Queue, s *store.Store) http.HandlerFunc {
+func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Bookmark debounce first (shorter window catches double-taps
+		// before they consume the per-device budget).
+		if ok, retry := limiter.AllowBookmarkWake(auth.BookmarkHash(r.Context())); !ok {
+			write429(w, retry)
+			return
+		}
+		deviceID := auth.DeviceID(r.Context())
+		if ok, retry := limiter.AllowDeviceWake(deviceID); !ok {
+			write429(w, retry)
+			return
+		}
+
 		targetID, ok := parseTargetID(w, r)
 		if !ok {
 			return
 		}
 
-		t, err := s.GetTargetByIDForDevice(targetID, auth.DeviceID(r.Context()))
+		t, err := s.GetTargetByIDForDevice(targetID, deviceID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				http.NotFound(w, r)
@@ -229,7 +272,7 @@ func pwaWakeHandler(q *queue.Queue, s *store.Store) http.HandlerFunc {
 	}
 }
 
-func pollHandler(q *queue.Queue, pollTimeout time.Duration) http.HandlerFunc {
+func pollHandler(q *queue.Queue, pollTimeout time.Duration, logger zerolog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		deviceID := auth.DeviceID(r.Context())
 
@@ -248,7 +291,7 @@ func pollHandler(q *queue.Queue, pollTimeout time.Duration) http.HandlerFunc {
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(pollResponse{Target: cmd.Target}); err != nil {
-			log.Printf("encode poll response: %v", err)
+			logger.Warn().Err(err).Msg("encode poll response")
 		}
 	}
 }

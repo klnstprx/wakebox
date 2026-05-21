@@ -10,6 +10,7 @@ import (
 	"wakebox/relay/internal/store"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog"
 )
 
 const (
@@ -45,7 +46,7 @@ func newStoreWithDevice(t *testing.T) *store.Store {
 
 func bookmarkRouter(s *store.Store, inner http.Handler) http.Handler {
 	r := chi.NewRouter()
-	r.With(auth.WithBookmark(s)).Get("/d/{secret}", inner.ServeHTTP)
+	r.With(auth.WithBookmark(s, zerolog.Nop(), http.NotFound)).Get("/d/{secret}", inner.ServeHTTP)
 	return r
 }
 

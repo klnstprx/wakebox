@@ -13,7 +13,10 @@ import (
 	"wakebox/relay/internal/api"
 	"wakebox/relay/internal/auth"
 	"wakebox/relay/internal/queue"
+	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/store"
+
+	"github.com/rs/zerolog"
 )
 
 // TestAcceptance_Slice2_PwaWakesViaBookmark exercises the full Slice 2 path
@@ -65,7 +68,9 @@ func TestAcceptance_Slice2_PwaWakesViaBookmark(t *testing.T) {
 	}
 
 	q := queue.New()
-	srv := httptest.NewServer(api.NewRouter(q, s, 5*time.Second))
+	limiter := ratelimit.New(ratelimit.ProductionConfig())
+	t.Cleanup(limiter.Close)
+	srv := httptest.NewServer(api.NewRouter(q, s, 5*time.Second, zerolog.Nop(), limiter))
 	t.Cleanup(srv.Close)
 
 	// ESP-side: long-poll in a goroutine. The queue's per-device buffer makes
