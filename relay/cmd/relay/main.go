@@ -1,8 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -42,7 +44,7 @@ func splitArgs(args []string) (string, []string) {
 	return args[0], args[1:]
 }
 
-func usage(w *os.File) {
+func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: relay [subcommand] [flags]")
 	fmt.Fprintln(w, "subcommands:")
 	fmt.Fprintln(w, "  serve              run the HTTP relay (default)")
@@ -90,7 +92,7 @@ func runCreateBookmark(args []string) {
 	fs := flag.NewFlagSet("create-bookmark", flag.ExitOnError)
 	deviceID := fs.String("device-id", "", "device ID, e.g. 'WB-7f3a92xx'")
 	label := fs.String("label", "", "bookmark label, e.g. 'phone'")
-	baseURL := fs.String("base-url", envOr("WAKEBOX_BASE_URL", "http://localhost:8080"), "URL prefix for the printed bookmark")
+	baseURL := fs.String("base-url", cmp.Or(os.Getenv("WAKEBOX_BASE_URL"), "http://localhost:8080"), "URL prefix for the printed bookmark")
 	fs.Parse(args)
 	if *deviceID == "" {
 		log.Fatal("--device-id is required")
@@ -107,17 +109,10 @@ func runCreateBookmark(args []string) {
 }
 
 func openStore() *store.Store {
-	path := envOr("WAKEBOX_DB", "wakebox.db")
+	path := cmp.Or(os.Getenv("WAKEBOX_DB"), "wakebox.db")
 	s, err := store.New(path)
 	if err != nil {
 		log.Fatalf("open store %q: %v", path, err)
 	}
 	return s
-}
-
-func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
 }

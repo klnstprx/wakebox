@@ -125,8 +125,8 @@ func TestBearerAuth_Rejects(t *testing.T) {
 	}{
 		{"missing", ""},
 		{"wrong scheme", "Basic " + testToken},
-		{"empty token", "Bearer "},
-		{"unknown token", "Bearer this-token-is-not-in-the-db"},
+		{"empty token", auth.BearerPrefix},
+		{"unknown token", auth.BearerPrefix + "this-token-is-not-in-the-db"},
 	}
 
 	for _, tc := range cases {
@@ -138,7 +138,7 @@ func TestBearerAuth_Rejects(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			if tc.header != "" {
-				req.Header.Set("Authorization", tc.header)
+				req.Header.Set(auth.HeaderAuthorization, tc.header)
 			}
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
@@ -163,7 +163,7 @@ func TestBearerAuth_AcceptsValidToken(t *testing.T) {
 	}))
 
 	req := httptest.NewRequest(http.MethodGet, "/anything", nil)
-	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set(auth.HeaderAuthorization, auth.BearerPrefix+testToken)
 	rec := httptest.NewRecorder()
 
 	handler.ServeHTTP(rec, req)

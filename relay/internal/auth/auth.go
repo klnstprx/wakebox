@@ -17,6 +17,11 @@ type ctxKey int
 
 const deviceIDKey ctxKey = 0
 
+const (
+	HeaderAuthorization = "Authorization"
+	BearerPrefix        = "Bearer "
+)
+
 func DeviceID(ctx context.Context) string {
 	v, _ := ctx.Value(deviceIDKey).(string)
 	return v
@@ -30,7 +35,7 @@ func HashToken(raw string) string {
 func WithBearer(s *store.Store) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			raw, ok := bearerToken(r.Header.Get("Authorization"))
+			raw, ok := bearerToken(r.Header.Get(HeaderAuthorization))
 			if !ok {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
@@ -60,6 +65,8 @@ func WithBookmark(s *store.Store) func(http.Handler) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+			// Best-effort: failing to refresh last_used_at must not block the
+			// request, so log and continue.
 			if err := s.TouchBookmark(hash); err != nil {
 				log.Printf("touch bookmark: %v", err)
 			}
@@ -70,7 +77,7 @@ func WithBookmark(s *store.Store) func(http.Handler) http.Handler {
 }
 
 func bearerToken(header string) (string, bool) {
-	tok, ok := strings.CutPrefix(header, "Bearer ")
+	tok, ok := strings.CutPrefix(header, BearerPrefix)
 	if !ok || tok == "" {
 		return "", false
 	}

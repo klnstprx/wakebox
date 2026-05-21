@@ -14,18 +14,6 @@ type Target struct {
 	CreatedAt time.Time
 }
 
-func (s *Store) GetTargetByID(id int64) (Target, error) {
-	var t Target
-	err := s.db.QueryRow(
-		`SELECT id, device_id, label, mac, created_at FROM targets WHERE id = ?`,
-		id,
-	).Scan(&t.ID, &t.DeviceID, &t.Label, &t.MAC, &t.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Target{}, ErrNotFound
-	}
-	return t, err
-}
-
 // GetTargetByIDForDevice returns the target only if it belongs to deviceID.
 // A foreign or missing target both surface as ErrNotFound, so handlers can't
 // distinguish "doesn't exist" from "not yours" — neither must leak.
@@ -73,7 +61,17 @@ func (s *Store) ListTargetsByDevice(deviceID string) ([]Target, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) DeleteTarget(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM targets WHERE id = ?`, id)
-	return err
+// DeleteTargetForDevice deletes the target atomically only if it belongs to
+// deviceID. Returns (true, nil) on success, (false, nil) if no row matched
+// (missing or foreign). One query — no SELECT-then-DELETE race window.
+func (s *Store) DeleteTargetForDevice(id int64, deviceID string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM targets WHERE id = ? AND device_id = ?`, id, deviceID)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }

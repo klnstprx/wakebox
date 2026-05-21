@@ -6,6 +6,8 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+
+	"wakebox/relay/internal/store"
 )
 
 //go:embed templates/*.html
@@ -31,6 +33,12 @@ type Row struct {
 	Label  string
 	MAC    string
 	Secret string
+}
+
+// RowFromTarget projects a store.Target onto the view-model Row, attaching the
+// bookmark secret needed for HTMX URLs in the rendered row.
+func RowFromTarget(t store.Target, secret string) Row {
+	return Row{ID: t.ID, Label: t.Label, MAC: t.MAC, Secret: secret}
 }
 
 type Dashboard struct {

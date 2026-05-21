@@ -61,14 +61,31 @@ func redactingLogger(next http.Handler) http.Handler {
 
 func redactPath(p string) string {
 	const prefix = "/d/"
-	if !strings.HasPrefix(p, prefix) {
+	rest, ok := strings.CutPrefix(p, prefix)
+	if !ok {
 		return p
 	}
-	rest := p[len(prefix):]
 	if slash := strings.Index(rest, "/"); slash >= 0 {
 		return prefix + "<redacted>" + rest[slash:]
 	}
 	return prefix + "<redacted>"
+}
+
+// parseTargetID extracts the {id} URL param as int64. On parse failure it
+// writes a 400 and returns ok=false; the caller just returns.
+func parseTargetID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return 0, false
+	}
+	return id, true
+}
+
+func writeHTML(w http.ResponseWriter, status int, body []byte) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write(body)
 }
 
 // pwaHeaders sets response headers required for every PWA endpoint regardless
@@ -93,7 +110,7 @@ func dashboardHandler(s *store.Store) http.HandlerFunc {
 		secret := chi.URLParam(r, "secret")
 		rows := make([]ui.Row, len(targets))
 		for i, t := range targets {
-			rows[i] = ui.Row{ID: t.ID, Label: t.Label, MAC: t.MAC, Secret: secret}
+			rows[i] = ui.RowFromTarget(t, secret)
 		}
 
 		var buf bytes.Buffer
@@ -102,8 +119,7 @@ func dashboardHandler(s *store.Store) http.HandlerFunc {
 			http.Error(w, "render dashboard", http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(buf.Bytes())
+		writeHTML(w, http.StatusOK, buf.Bytes())
 	}
 }
 
@@ -126,53 +142,43 @@ func addTargetHandler(s *store.Store) http.HandlerFunc {
 		}
 		mac := strings.ToUpper(hw.String())
 
-		id, err := s.InsertTarget(store.Target{
+		t := store.Target{
 			DeviceID:  auth.DeviceID(r.Context()),
 			Label:     label,
 			MAC:       mac,
 			CreatedAt: time.Now().UTC(),
-		})
+		}
+		id, err := s.InsertTarget(t)
 		if err != nil {
 			http.Error(w, "insert target", http.StatusInternalServerError)
 			return
 		}
+		t.ID = id
 
 		var buf bytes.Buffer
-		if err := ui.RenderTargetRow(&buf, ui.Row{
-			ID:     id,
-			Label:  label,
-			MAC:    mac,
-			Secret: chi.URLParam(r, "secret"),
-		}); err != nil {
+		if err := ui.RenderTargetRow(&buf, ui.RowFromTarget(t, chi.URLParam(r, "secret"))); err != nil {
 			log.Printf("render target row: %v", err)
 			http.Error(w, "render target row", http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusCreated)
-		w.Write(buf.Bytes())
+		writeHTML(w, http.StatusCreated, buf.Bytes())
 	}
 }
 
 func deleteTargetHandler(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+		id, ok := parseTargetID(w, r)
+		if !ok {
+			return
+		}
+
+		deleted, err := s.DeleteTargetForDevice(id, auth.DeviceID(r.Context()))
 		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
-			return
-		}
-
-		if _, err := s.GetTargetByIDForDevice(id, auth.DeviceID(r.Context())); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				http.NotFound(w, r)
-				return
-			}
-			http.Error(w, "lookup target", http.StatusInternalServerError)
-			return
-		}
-
-		if err := s.DeleteTarget(id); err != nil {
 			http.Error(w, "delete target", http.StatusInternalServerError)
+			return
+		}
+		if !deleted {
+			http.NotFound(w, r)
 			return
 		}
 		// Empty 200 (not 204): HTMX's outerHTML swap drops the row on success;
@@ -183,9 +189,8 @@ func deleteTargetHandler(s *store.Store) http.HandlerFunc {
 
 func pwaWakeHandler(q *queue.Queue, s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		targetID, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-		if err != nil {
-			http.Error(w, "invalid id", http.StatusBadRequest)
+		targetID, ok := parseTargetID(w, r)
+		if !ok {
 			return
 		}
 

@@ -138,9 +138,10 @@ func TestTargets_GetByIDForDevice(t *testing.T) {
 	}
 }
 
-func TestTargets_DeleteByID(t *testing.T) {
+func TestTargets_DeleteForDevice(t *testing.T) {
 	s := newTestStore(t)
 	mustInsertDevice(t, s, "WB-DEAD03")
+	mustInsertDevice(t, s, "WB-OTHER")
 
 	id, err := s.InsertTarget(Target{
 		DeviceID:  "WB-DEAD03",
@@ -152,16 +153,25 @@ func TestTargets_DeleteByID(t *testing.T) {
 		t.Fatalf("InsertTarget: %v", err)
 	}
 
-	if err := s.DeleteTarget(id); err != nil {
-		t.Fatalf("DeleteTarget: %v", err)
+	// Foreign device must not be able to delete: returns (false, nil), row stays.
+	if deleted, err := s.DeleteTargetForDevice(id, "WB-OTHER"); err != nil || deleted {
+		t.Fatalf("foreign delete: got (%v, %v), want (false, nil)", deleted, err)
+	}
+	if got, _ := s.ListTargetsByDevice("WB-DEAD03"); len(got) != 1 {
+		t.Fatalf("target removed by foreign delete: %+v", got)
 	}
 
-	got, err := s.ListTargetsByDevice("WB-DEAD03")
-	if err != nil {
-		t.Fatalf("ListTargetsByDevice: %v", err)
+	// Owner delete: returns (true, nil), row gone.
+	if deleted, err := s.DeleteTargetForDevice(id, "WB-DEAD03"); err != nil || !deleted {
+		t.Fatalf("owner delete: got (%v, %v), want (true, nil)", deleted, err)
 	}
-	if len(got) != 0 {
-		t.Errorf("target remained after delete: %+v", got)
+	if got, _ := s.ListTargetsByDevice("WB-DEAD03"); len(got) != 0 {
+		t.Errorf("target remained after owner delete: %+v", got)
+	}
+
+	// Re-delete of a now-missing id: returns (false, nil), no error.
+	if deleted, err := s.DeleteTargetForDevice(id, "WB-DEAD03"); err != nil || deleted {
+		t.Errorf("re-delete: got (%v, %v), want (false, nil)", deleted, err)
 	}
 }
 

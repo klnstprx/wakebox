@@ -187,9 +187,20 @@ func TestPwaTargetsDelete_RefusesForeignTarget(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 (foreign target must not be deletable)", rec.Code)
 	}
-	// Foreign target must still exist.
-	if _, err := f.store.GetTargetByID(foreignID); err != nil {
-		t.Errorf("foreign target was deleted: %v", err)
+	// Foreign target must still exist — verify via the owner's listing.
+	others, err := f.store.ListTargetsByDevice("WB-OTHER")
+	if err != nil {
+		t.Fatalf("ListTargetsByDevice: %v", err)
+	}
+	found := false
+	for _, t := range others {
+		if t.ID == foreignID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("foreign target was deleted (id=%d)", foreignID)
 	}
 }
 
@@ -332,7 +343,7 @@ func TestPollHandler_BindsToDevice(t *testing.T) {
 
 	// Poll as the *second* device — it must not see device-1's command.
 	req := httptest.NewRequest(http.MethodGet, "/v1/poll", nil)
-	req.Header.Set("Authorization", "Bearer "+otherToken)
+	req.Header.Set(auth.HeaderAuthorization, auth.BearerPrefix+otherToken)
 	rec := httptest.NewRecorder()
 	f.router.ServeHTTP(rec, req)
 
@@ -348,7 +359,7 @@ func TestPollHandler_ReturnsCommand(t *testing.T) {
 	f.queue.Push(deviceID, cmd)
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/poll", nil)
-	req.Header.Set("Authorization", "Bearer "+deviceToken)
+	req.Header.Set(auth.HeaderAuthorization, auth.BearerPrefix+deviceToken)
 	rec := httptest.NewRecorder()
 	f.router.ServeHTTP(rec, req)
 

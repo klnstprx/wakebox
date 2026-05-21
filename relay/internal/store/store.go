@@ -20,11 +20,10 @@ func New(dsn string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	// ":memory:" DBs are connection-private — force a single conn so schema +
-	// data stay consistent across queries on this *sql.DB.
-	if strings.Contains(dsn, ":memory:") {
-		db.SetMaxOpenConns(1)
-	}
+	// SQLite serializes writes regardless of pool size; capping at one connection
+	// avoids SQLITE_BUSY pile-ups on writes and keeps ":memory:" semantics
+	// consistent (those DBs are connection-private).
+	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err
