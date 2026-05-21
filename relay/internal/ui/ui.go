@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"strings"
 
 	"wakebox/relay/internal/store"
 )
@@ -55,6 +56,19 @@ func RenderTargetRow(w io.Writer, r Row) error {
 }
 
 // StaticHandler serves files under /static/ from the embedded FS.
+//
+// Directory paths (anything ending with "/") return 404 instead of the HTML
+// index http.FileServer would otherwise generate. The CSS/JS filenames are
+// already visible in the rendered dashboard HTML so this isn't a real
+// information-disclosure fix — it just stops scanner-style enumeration via
+// "GET /static/" returning a directory listing.
 func StaticHandler() http.Handler {
-	return http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
+	files := http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
 }
