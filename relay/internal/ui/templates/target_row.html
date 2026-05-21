@@ -1,0 +1,13 @@
+{{define "target_row"}}<li id="target-{{.ID}}" class="target">
+  <span class="label">{{.Label}}</span>
+  <span class="mac">{{.MAC}}</span>
+  <button class="wake"
+          hx-post="/d/{{.Secret}}/wake/{{.ID}}"
+          hx-swap="none">Wake</button>
+  <button class="delete"
+          aria-label="Delete {{.Label}}"
+          hx-delete="/d/{{.Secret}}/targets/{{.ID}}"
+          hx-target="#target-{{.ID}}"
+          hx-swap="outerHTML"
+          hx-confirm="Delete {{.Label}}?">×</button>
+</li>{{end}}

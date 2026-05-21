@@ -1,0 +1,100 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var ErrNotFound = errors.New("not found")
+
+type Store struct {
+	db *sql.DB
+}
+
+func New(dsn string) (*Store, error) {
+	db, err := sql.Open("sqlite", withPragmas(dsn))
+	if err != nil {
+		return nil, err
+	}
+	// ":memory:" DBs are connection-private — force a single conn so schema +
+	// data stay consistent across queries on this *sql.DB.
+	if strings.Contains(dsn, ":memory:") {
+		db.SetMaxOpenConns(1)
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+func withPragmas(dsn string) string {
+	pragmas := []string{
+		"_pragma=foreign_keys(1)",
+		"_pragma=busy_timeout(5000)",
+	}
+	// WAL needs a real file; skip for in-memory tests.
+	if !strings.Contains(dsn, ":memory:") {
+		pragmas = append(pragmas, "_pragma=journal_mode(wal)", "_pragma=synchronous(normal)")
+	}
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	return dsn + sep + strings.Join(pragmas, "&")
+}
+
+func (s *Store) Ping() error  { return s.db.Ping() }
+func (s *Store) Close() error { return s.db.Close() }
+
+type Device struct {
+	ID              string
+	DeviceTokenHash string
+	Label           string
+	CreatedAt       time.Time
+	LastSeen        time.Time
+}
+
+func (s *Store) InsertDevice(d Device) error {
+	_, err := s.db.Exec(
+		`INSERT INTO devices (id, device_token_hash, label, created_at) VALUES (?, ?, ?, ?)`,
+		d.ID, d.DeviceTokenHash, d.Label, d.CreatedAt,
+	)
+	return err
+}
+
+func (s *Store) GetDeviceByID(id string) (Device, error) {
+	return s.getDevice(`SELECT id, device_token_hash, label, created_at, last_seen FROM devices WHERE id = ?`, id)
+}
+
+func (s *Store) GetDeviceByTokenHash(tokenHash string) (Device, error) {
+	return s.getDevice(`SELECT id, device_token_hash, label, created_at, last_seen FROM devices WHERE device_token_hash = ?`, tokenHash)
+}
+
+func (s *Store) getDevice(query string, args ...any) (Device, error) {
+	var (
+		d        Device
+		label    sql.NullString
+		lastSeen sql.NullTime
+	)
+	err := s.db.QueryRow(query, args...).Scan(&d.ID, &d.DeviceTokenHash, &label, &d.CreatedAt, &lastSeen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Device{}, ErrNotFound
+	}
+	if err != nil {
+		return Device{}, err
+	}
+	d.Label = label.String
+	if lastSeen.Valid {
+		d.LastSeen = lastSeen.Time
+	}
+	return d, nil
+}

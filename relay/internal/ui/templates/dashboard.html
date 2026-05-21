@@ -1,0 +1,22 @@
+{{define "content"}}
+<section class="targets">
+  <h2>Targets</h2>
+  <ul id="targets">
+    {{range .Rows}}{{template "target_row" .}}{{end}}
+  </ul>
+</section>
+
+<section class="add-target">
+  <h2>Add a target</h2>
+  <form hx-post="/d/{{.Secret}}/targets"
+        hx-target="#targets"
+        hx-swap="beforeend">
+    <label for="t-label">Label</label>
+    <input id="t-label" type="text" name="label" placeholder="e.g. Desktop" required>
+    <label for="t-mac">MAC</label>
+    <input id="t-mac" type="text" name="mac" placeholder="AA:BB:CC:DD:EE:FF"
+           pattern="^([0-9A-Fa-f]{2}[\-:]){5}[0-9A-Fa-f]{2}$" required>
+    <button type="submit">Add</button>
+  </form>
+</section>
+{{end}}

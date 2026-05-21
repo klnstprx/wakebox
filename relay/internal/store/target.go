@@ -1,0 +1,79 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"time"
+)
+
+type Target struct {
+	ID        int64
+	DeviceID  string
+	Label     string
+	MAC       string
+	CreatedAt time.Time
+}
+
+func (s *Store) GetTargetByID(id int64) (Target, error) {
+	var t Target
+	err := s.db.QueryRow(
+		`SELECT id, device_id, label, mac, created_at FROM targets WHERE id = ?`,
+		id,
+	).Scan(&t.ID, &t.DeviceID, &t.Label, &t.MAC, &t.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Target{}, ErrNotFound
+	}
+	return t, err
+}
+
+// GetTargetByIDForDevice returns the target only if it belongs to deviceID.
+// A foreign or missing target both surface as ErrNotFound, so handlers can't
+// distinguish "doesn't exist" from "not yours" — neither must leak.
+func (s *Store) GetTargetByIDForDevice(id int64, deviceID string) (Target, error) {
+	var t Target
+	err := s.db.QueryRow(
+		`SELECT id, device_id, label, mac, created_at FROM targets WHERE id = ? AND device_id = ?`,
+		id, deviceID,
+	).Scan(&t.ID, &t.DeviceID, &t.Label, &t.MAC, &t.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Target{}, ErrNotFound
+	}
+	return t, err
+}
+
+func (s *Store) InsertTarget(t Target) (int64, error) {
+	res, err := s.db.Exec(
+		`INSERT INTO targets (device_id, label, mac, created_at) VALUES (?, ?, ?, ?)`,
+		t.DeviceID, t.Label, t.MAC, t.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) ListTargetsByDevice(deviceID string) ([]Target, error) {
+	rows, err := s.db.Query(
+		`SELECT id, device_id, label, mac, created_at FROM targets WHERE device_id = ? ORDER BY id`,
+		deviceID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Target
+	for rows.Next() {
+		var t Target
+		if err := rows.Scan(&t.ID, &t.DeviceID, &t.Label, &t.MAC, &t.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DeleteTarget(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM targets WHERE id = ?`, id)
+	return err
+}

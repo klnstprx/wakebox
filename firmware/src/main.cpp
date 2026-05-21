@@ -85,10 +85,16 @@ static void sendMagicPacketTo(const char *mac) {
   }
 }
 
+// Built once at startup so the long-poll loop doesn't churn the Arduino String
+// heap (~3.5k allocations/day at the default 25s cadence otherwise).
+static const String pollURL    = String(RELAY_URL) + "/v1/poll";
+static const String authHeader = String("Bearer ") + DEVICE_TOKEN;
+
 static void pollRelay() {
   HTTPClient http;
-  http.begin(String(RELAY_URL) + "/v1/poll");
+  http.begin(pollURL);
   http.setTimeout(30000); // > relay's 25s pollTimeout
+  http.addHeader("Authorization", authHeader);
 
   int code = http.GET();
   if (code == 200) {

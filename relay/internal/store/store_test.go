@@ -1,0 +1,202 @@
+package store
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+func newTestStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := New(":memory:")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestStore_OpensInMemory(t *testing.T) {
+	s := newTestStore(t)
+	if err := s.Ping(); err != nil {
+		t.Errorf("Ping: %v", err)
+	}
+}
+
+func TestDevices_GetByTokenHash(t *testing.T) {
+	s := newTestStore(t)
+
+	want := Device{
+		ID:              "WB-AAAAAA",
+		DeviceTokenHash: "token-hash-xyz",
+		Label:           "NAS",
+		CreatedAt:       time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	}
+	if err := s.InsertDevice(want); err != nil {
+		t.Fatalf("InsertDevice: %v", err)
+	}
+
+	got, err := s.GetDeviceByTokenHash("token-hash-xyz")
+	if err != nil {
+		t.Fatalf("GetDeviceByTokenHash: %v", err)
+	}
+	if got.ID != want.ID {
+		t.Errorf("got.ID = %q, want %q", got.ID, want.ID)
+	}
+}
+
+func TestDevices_GetByTokenHash_NotFound(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.GetDeviceByTokenHash("nonexistent")
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestBookmarks_InsertAndGetBySecretHash(t *testing.T) {
+	s := newTestStore(t)
+	mustInsertDevice(t, s, "WB-DEAD01")
+
+	want := Bookmark{
+		SecretHash: "bookmark-hash-1",
+		DeviceID:   "WB-DEAD01",
+		Label:      "phone",
+		CreatedAt:  time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	}
+	if err := s.InsertBookmark(want); err != nil {
+		t.Fatalf("InsertBookmark: %v", err)
+	}
+
+	got, err := s.GetBookmarkBySecretHash("bookmark-hash-1")
+	if err != nil {
+		t.Fatalf("GetBookmarkBySecretHash: %v", err)
+	}
+	if got.SecretHash != want.SecretHash || got.DeviceID != want.DeviceID || got.Label != want.Label {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestTargets_ListByDevice(t *testing.T) {
+	s := newTestStore(t)
+	mustInsertDevice(t, s, "WB-DEAD02")
+	mustInsertDevice(t, s, "WB-OTHER1")
+
+	created := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	if _, err := s.InsertTarget(Target{DeviceID: "WB-DEAD02", Label: "Desktop", MAC: "AA:AA:AA:AA:AA:AA", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertTarget: %v", err)
+	}
+	if _, err := s.InsertTarget(Target{DeviceID: "WB-DEAD02", Label: "NAS", MAC: "BB:BB:BB:BB:BB:BB", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertTarget: %v", err)
+	}
+	// Foreign device's target must not leak.
+	if _, err := s.InsertTarget(Target{DeviceID: "WB-OTHER1", Label: "Other", MAC: "CC:CC:CC:CC:CC:CC", CreatedAt: created}); err != nil {
+		t.Fatalf("InsertTarget: %v", err)
+	}
+
+	got, err := s.ListTargetsByDevice("WB-DEAD02")
+	if err != nil {
+		t.Fatalf("ListTargetsByDevice: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len(got) = %d, want 2", len(got))
+	}
+	if got[0].Label != "Desktop" || got[1].Label != "NAS" {
+		t.Errorf("order wrong: got %q, %q; want Desktop, NAS", got[0].Label, got[1].Label)
+	}
+}
+
+func TestTargets_GetByIDForDevice(t *testing.T) {
+	s := newTestStore(t)
+	mustInsertDevice(t, s, "WB-OWNER1")
+	mustInsertDevice(t, s, "WB-OTHER1")
+
+	created := time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC)
+	ownID, err := s.InsertTarget(Target{DeviceID: "WB-OWNER1", Label: "Mine", MAC: "AA:AA:AA:AA:AA:AA", CreatedAt: created})
+	if err != nil {
+		t.Fatalf("InsertTarget(own): %v", err)
+	}
+	otherID, err := s.InsertTarget(Target{DeviceID: "WB-OTHER1", Label: "Theirs", MAC: "BB:BB:BB:BB:BB:BB", CreatedAt: created})
+	if err != nil {
+		t.Fatalf("InsertTarget(other): %v", err)
+	}
+
+	// Own target — found.
+	if _, err := s.GetTargetByIDForDevice(ownID, "WB-OWNER1"); err != nil {
+		t.Errorf("own target lookup err=%v, want nil", err)
+	}
+
+	// Foreign target — must be ErrNotFound, not a different error class.
+	// Both "doesn't exist" and "not yours" collapse to the same response so the
+	// handler can't accidentally leak existence.
+	if _, err := s.GetTargetByIDForDevice(otherID, "WB-OWNER1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("foreign target lookup err=%v, want ErrNotFound", err)
+	}
+
+	// Truly missing — also ErrNotFound.
+	if _, err := s.GetTargetByIDForDevice(999999, "WB-OWNER1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing target lookup err=%v, want ErrNotFound", err)
+	}
+}
+
+func TestTargets_DeleteByID(t *testing.T) {
+	s := newTestStore(t)
+	mustInsertDevice(t, s, "WB-DEAD03")
+
+	id, err := s.InsertTarget(Target{
+		DeviceID:  "WB-DEAD03",
+		Label:     "Desktop",
+		MAC:       "AA:AA:AA:AA:AA:AA",
+		CreatedAt: time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatalf("InsertTarget: %v", err)
+	}
+
+	if err := s.DeleteTarget(id); err != nil {
+		t.Fatalf("DeleteTarget: %v", err)
+	}
+
+	got, err := s.ListTargetsByDevice("WB-DEAD03")
+	if err != nil {
+		t.Fatalf("ListTargetsByDevice: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("target remained after delete: %+v", got)
+	}
+}
+
+func mustInsertDevice(t *testing.T, s *Store, id string) {
+	t.Helper()
+	if err := s.InsertDevice(Device{
+		ID:              id,
+		DeviceTokenHash: "tok-" + id,
+		CreatedAt:       time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("seed device %s: %v", id, err)
+	}
+}
+
+func TestDevices_InsertAndGetByID(t *testing.T) {
+	s := newTestStore(t)
+
+	want := Device{
+		ID:              "WB-7F3A92",
+		DeviceTokenHash: "hash-abc",
+		Label:           "Living Room",
+		CreatedAt:       time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	}
+	if err := s.InsertDevice(want); err != nil {
+		t.Fatalf("InsertDevice: %v", err)
+	}
+
+	got, err := s.GetDeviceByID("WB-7F3A92")
+	if err != nil {
+		t.Fatalf("GetDeviceByID: %v", err)
+	}
+	if got.ID != want.ID || got.DeviceTokenHash != want.DeviceTokenHash || got.Label != want.Label {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if !got.CreatedAt.Equal(want.CreatedAt) {
+		t.Errorf("CreatedAt = %v, want %v", got.CreatedAt, want.CreatedAt)
+	}
+}

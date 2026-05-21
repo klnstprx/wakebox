@@ -31,8 +31,17 @@ func (q *Queue) chanFor(deviceID string) chan Command {
 	return ch
 }
 
-func (q *Queue) Push(deviceID string, cmd Command) {
-	q.chanFor(deviceID) <- cmd
+// Push enqueues cmd for deviceID. It is non-blocking: if the per-device buffer
+// is full, the command is dropped and the second return value is false.
+// Blocking the caller would tie up an HTTP handler goroutine indefinitely
+// whenever the target device is offline.
+func (q *Queue) Push(deviceID string, cmd Command) bool {
+	select {
+	case q.chanFor(deviceID) <- cmd:
+		return true
+	default:
+		return false
+	}
 }
 
 func (q *Queue) Wait(ctx context.Context, deviceID string) (Command, error) {
