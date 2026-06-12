@@ -1,0 +1,33 @@
+{{define "content"}}
+<section class="setup">
+  {{if .DeviceID}}
+    <h2>Set up your WakeBox</h2>
+    <p>Device ID on the sticker: <strong>{{.DeviceID}}</strong>.</p>
+    <p>Make sure this matches the label on the bottom of your unit, then tap below to receive your wake URL.</p>
+    <form hx-post="/setup/claim" hx-target="#setup-result" hx-swap="outerHTML">
+      <input type="hidden" name="device_id" value="{{.DeviceID}}">
+      <input type="hidden" name="pair_token" value="{{.PairToken}}">
+      <button type="submit">Claim this device</button>
+    </form>
+    <div id="setup-result"></div>
+  {{else}}
+    <h2>Set up your WakeBox</h2>
+    <p>Scan the QR code on the bottom of your device to begin. Typing the URL by hand is fine too, as long as you have the device ID and pair token from the sticker.</p>
+  {{end}}
+</section>
+{{end}}
+
+{{define "setup_result_success"}}
+<section id="setup-result" class="setup-success">
+  <h3>Done — bookmark this URL</h3>
+  <p><a href="{{.BookmarkURL}}">{{.BookmarkURL}}</a></p>
+  <p>Next step: join the <strong>{{.APSSID}}</strong> Wi-Fi network from this phone. Your phone should pop up a Wi-Fi setup page automatically. Enter your home Wi-Fi password there and the device will start working.</p>
+</section>
+{{end}}
+
+{{define "setup_result_error"}}
+<section id="setup-result" class="setup-error">
+  <h3>Couldn't claim that device</h3>
+  <p>{{.Message}}</p>
+</section>
+{{end}}

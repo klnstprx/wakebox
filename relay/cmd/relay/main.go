@@ -34,6 +34,8 @@ func main() {
 		runCreateDevice(args)
 	case "create-bookmark":
 		runCreateBookmark(args)
+	case "provision-device":
+		runProvisionDevice(args)
 	case "delete-device":
 		runDeleteDevice(args)
 	case "delete-bookmark":
@@ -60,8 +62,9 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: relay [subcommand] [flags]")
 	fmt.Fprintln(w, "subcommands:")
 	fmt.Fprintln(w, "  serve              run the relay (HTTP, or HTTPS when -tls-cert/-tls-key are set)")
-	fmt.Fprintln(w, "  create-device      provision a new device, print its token")
-	fmt.Fprintln(w, "  create-bookmark    issue a bookmark URL for an existing device")
+	fmt.Fprintln(w, "  provision-device   issue per-unit factory secrets + QR URL for a new WakeBox (Slice 3+)")
+	fmt.Fprintln(w, "  create-device      issue a device with a raw device_token (testing / dev only)")
+	fmt.Fprintln(w, "  create-bookmark    issue a bookmark URL for an existing device (testing / dev only)")
 	fmt.Fprintln(w, "  delete-device      revoke a device (cascades to its bookmarks + targets)")
 	fmt.Fprintln(w, "  delete-bookmark    revoke a single bookmark URL")
 	fmt.Fprintln(w, "env:")
@@ -114,7 +117,8 @@ func runServe(args []string) {
 	}
 	limiter := ratelimit.New(rlCfg)
 	defer limiter.Close()
-	handler := api.NewRouter(q, s, 25*time.Second, logger, limiter)
+	baseURL := cmp.Or(os.Getenv("WAKEBOX_BASE_URL"), "http://localhost:8080")
+	handler := api.NewRouter(q, s, 25*time.Second, logger, limiter, baseURL)
 	logger.Info().
 		Stringer("addr", ln.Addr()).
 		Bool("tls", useTLS).
@@ -151,6 +155,23 @@ func runCreateDevice(args []string) {
 	fmt.Printf("device_id: %s\n", dev.DeviceID)
 	fmt.Printf("token:     %s\n", dev.Token)
 	fmt.Fprintln(os.Stderr, "(record the token now — it is not stored in plaintext and cannot be recovered)")
+}
+
+func runProvisionDevice(args []string) {
+	fs := flag.NewFlagSet("provision-device", flag.ExitOnError)
+	label := fs.String("label", "", "device label, e.g. 'Customer #42'")
+	baseURL := fs.String("base-url", cmp.Or(os.Getenv("WAKEBOX_BASE_URL"), "http://localhost:8080"), "URL prefix for the QR target (joined with /setup?id=...&pair=...)")
+	fs.Parse(args)
+
+	s := openStore()
+	defer s.Close()
+
+	p, err := cli.ProvisionDevice(s, *label)
+	if err != nil {
+		log.Fatalf("provision-device: %v", err)
+	}
+	fmt.Print(cli.FormatProvisioned(p, *baseURL))
+	fmt.Fprintln(os.Stderr, "(record the pair_token now — only its hash survives in the DB; factory_secret stays readable in the DB but only via direct SQL)")
 }
 
 func runCreateBookmark(args []string) {

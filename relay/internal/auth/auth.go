@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"net/http"
 	"strings"
@@ -41,6 +43,18 @@ func BookmarkHash(ctx context.Context) string {
 func HashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
+}
+
+// NewToken returns 32 bytes of crypto/rand base64url-encoded (43 chars). Used
+// for device_tokens, bookmark secrets, factory_secrets, and pair_tokens — all
+// share the same opaque-random shape, and minting them through one helper
+// keeps the entropy/encoding decision in one place.
+func NewToken() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b[:]), nil
 }
 
 func WithBearer(s *store.Store) func(http.Handler) http.Handler {

@@ -22,7 +22,7 @@ to the waiting device.
 
 WakeBox does not use email signups, passwords, or user accounts. Instead:
 
-- Each WakeBox issues **bookmark URLs** like `wakebox.io/d/<32-byte-secret>`.
+- Each WakeBox issues **bookmark URLs** like `wakebox.tech/d/<32-byte-secret>`.
 - A bookmark URL *is* the credential. Possession = access.
 - User pairs their phone by scanning the device's QR code; the PWA exchanges
   the pairing token for a bookmark URL; user bookmarks it / adds to home
@@ -112,16 +112,18 @@ slice. Until then, browser bookmark works fine.
 
 ```
 1. User unboxes WakeBox, plugs in
-2. Device boots in AP mode → SSID "WakeBox-7F3A92"
-3. User scans QR on label → wakebox.io/setup?id=WB-7F3A92&pair=<one-shot-token>
+2. Device boots in AP mode → SSID "WakeBox-7f3a92c1"
+3. User scans QR on label → wakebox.tech/setup?id=WB-7f3a92c1&pair=<one-shot-token>
 4. PWA POST /v1/devices/claim {device_id, pair_token}
-   → relay validates pair_token, creates a bookmark URL, returns it
-5. PWA prompts user to join WakeBox-7F3A92 Wi-Fi network
+   → relay validates pair_token, marks claimed_at, creates a bookmark URL, returns it
+5. PWA prompts user to join WakeBox-7f3a92c1 Wi-Fi network
 6. Phone joins ESP's AP; captive portal at 192.168.4.1 opens
 7. Captive portal form: home SSID + password
 8. ESP saves to NVS, switches to STA mode, joins home Wi-Fi
-9. ESP POST /v1/devices/pair {device_id, hmac=HMAC(factory_secret, ts+device_id), ts}
-   → relay verifies HMAC, returns device_token
+9. ESP POST /v1/devices/pair {device_id, ts, hmac}
+   where hmac = HMAC-SHA256(factory_secret, "v1\n" + device_id + "\n" + ts), base64url-encoded
+   → relay verifies HMAC against the stored factory_secret, checks ts is within
+     [server_now - 300, server_now + 30] seconds and > last_pair_ts, returns device_token
 10. ESP stores device_token, starts long-polling /v1/poll
 11. PWA shows the bookmark URL — user adds to home screen
 12. Done. User opens bookmark URL → sees dashboard → can wake
@@ -170,19 +172,23 @@ control.
 | `device_token` | string | Relay (returned by `/v1/devices/pair`) |
 | `wifi_ssid` | string | User (captive portal) |
 | `wifi_pass` | string | User (captive portal) |
-| `relay_url` | string | Default `https://relay.wakebox.io`, configurable for self-hosters |
+| `relay_url` | string | Default `https://wakebox.tech`, configurable for self-hosters |
 | `fw_version` | string | Build-time constant |
 
 ### Relay DB schema (Slice 2)
 
 ```sql
 CREATE TABLE devices (
-    id                  TEXT PRIMARY KEY,         -- "WB-7F3A92"
-    factory_secret_hash TEXT,                     -- nullable until Slice 3
-    device_token_hash   TEXT NOT NULL UNIQUE,     -- firmware auth
+    id                  TEXT PRIMARY KEY,         -- "WB-7f3a92c1"
+    factory_secret      TEXT,                     -- base64url, NULL until Slice 3 provisioning; plaintext (see SECURITY.md)
+    pair_token_hash     TEXT,                     -- one-shot QR token, NULL until provisioned, then permanent (re-claim after reset reuses it)
+    device_token_hash   TEXT NOT NULL UNIQUE,     -- firmware auth; provisioned-but-unpaired rows hold the 'unpaired:<device_id>' sentinel (a sha256-hex hash can never collide with it)
     label               TEXT,
     created_at          DATETIME NOT NULL,
-    last_seen           DATETIME
+    last_seen           DATETIME,
+    claimed_at          DATETIME,                 -- set by /v1/devices/claim; NULL'd by re-pair
+    paired_at           DATETIME,                 -- set by /v1/devices/pair (first success)
+    last_pair_ts        INTEGER                   -- unix seconds; monotonic guard against pair replay
 );
 
 CREATE TABLE bookmarks (

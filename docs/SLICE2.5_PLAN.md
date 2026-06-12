@@ -1,13 +1,26 @@
 # Slice 2.5 — production deployment of the relay
 
-> **Status: in progress.** Phase 0 (Slice 2 leftovers), Phase A
-> (graceful shutdown + `/healthz`), Phase B (zerolog structured
-> logging), Phase C (application rate limits), and Phase D (operational
-> artefacts) are complete. Goal:
-> get the relay running on a real domain with real TLS and the
-> operational hygiene `SECURITY.md` says v1 needs, so that Slice 3
-> (pairing) and Slice 4 (OTA) can be built against a real production
-> URL rather than a localhost mock.
+> **Status: shipped 2026-05-21**, except for E5 (deferred) and G8 (deferred).
+> Phases 0 / A / B / C / D / E1-E4 / E6 / F1 / G1-G7 complete. The relay
+> is live at `https://wakebox.tech`, an ESP32 in the author's home polls
+> over TLS, off-LAN cellular taps wake the target. Goal achieved: Slice 3
+> (pairing) and Slice 4 (OTA) can now be built against the production URL
+> rather than a localhost mock.
+>
+> **Deferred items (pick up when relevant):**
+>
+> - **E5** — nightly backup to Hetzner Storage Box (`deploy/backup.sh`
+>   exists and round-trip tested; cron + rclone install on the VPS not
+>   done). Resume when there's customer data worth backing up or when a
+>   stakeholder asks for an RPO commitment.
+> - **G8** — Cloudflare origin cert rotation drill. Cert valid until 2041
+>   so no urgency; sketch a quarterly calendar item.
+> - **F2** — `release.yml` cross-compile + GitHub Releases publish on
+>   `v*` tags. Punted to Slice 4 (OTA) per original plan — that's where a
+>   tag-driven release pipeline starts genuinely paying for itself.
+> - **Mailbox forwarding** for `security@wakebox.tech` — Cloudflare Email
+>   Routing configured but DNS records not yet enabled. Required for the
+>   "security.txt mailbox real" Definition-of-Done item.
 
 ## Headline change
 

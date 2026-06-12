@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -128,6 +129,104 @@ func TestDeleteDevice_CascadesToBookmarksAndTargets(t *testing.T) {
 
 	if err := cli.DeleteDevice(s, dev.DeviceID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("re-delete err = %v, want wraps ErrNotFound", err)
+	}
+}
+
+func TestProvisionDevice_PersistsFactoryStateAndReturnsRawSecrets(t *testing.T) {
+	s := newStore(t)
+
+	p, err := cli.ProvisionDevice(s, "Customer #42")
+	if err != nil {
+		t.Fatalf("ProvisionDevice: %v", err)
+	}
+	if !strings.HasPrefix(p.DeviceID, "WB-") {
+		t.Errorf("DeviceID = %q, want WB- prefix", p.DeviceID)
+	}
+	if p.FactorySecret == "" || p.PairToken == "" {
+		t.Fatal("ProvisionDevice returned empty FactorySecret or PairToken")
+	}
+	if p.FactorySecret == p.PairToken {
+		// Both are 32-byte random; collision probability is ~2^-256.
+		// If they match, the RNG is broken or both came from the same source.
+		t.Error("FactorySecret and PairToken are equal — RNG bug?")
+	}
+
+	// factory_secret is stored plaintext; GetFactorySecret returns the same string.
+	gotSecret, err := s.GetFactorySecret(p.DeviceID)
+	if err != nil {
+		t.Fatalf("GetFactorySecret: %v", err)
+	}
+	if gotSecret != p.FactorySecret {
+		t.Errorf("stored factory_secret = %q, want %q", gotSecret, p.FactorySecret)
+	}
+
+	// pair_token is stored as a hash; the raw value must validate via ClaimDevice.
+	now := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
+	if err := s.ClaimDevice(p.DeviceID, auth.HashToken(p.PairToken), "bm-test", "", now); err != nil {
+		t.Errorf("raw pair_token did not validate via ClaimDevice: %v", err)
+	}
+}
+
+func TestFormatProvisioned_QRURLIsParseableAndCarriesParams(t *testing.T) {
+	p := cli.ProvisionedDevice{
+		DeviceID:      "WB-abc12345",
+		FactorySecret: "FACTORYSECRETVALUE",
+		PairToken:     "PAIRTOKENVALUE",
+	}
+	out := cli.FormatProvisioned(p, "https://wakebox.tech")
+
+	// Extract the URL line (the one that starts with "  https://").
+	var rawURL string
+	for line := range strings.SplitSeq(out, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "https://") {
+			rawURL = line
+			break
+		}
+	}
+	if rawURL == "" {
+		t.Fatalf("no URL line found in output:\n%s", out)
+	}
+
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", rawURL, err)
+	}
+	if u.Host != "wakebox.tech" || u.Path != "/setup" {
+		t.Errorf("URL host/path = %q %q, want wakebox.tech /setup", u.Host, u.Path)
+	}
+	if got := u.Query().Get("id"); got != p.DeviceID {
+		t.Errorf("query id = %q, want %q", got, p.DeviceID)
+	}
+	if got := u.Query().Get("pair"); got != p.PairToken {
+		t.Errorf("query pair = %q, want %q", got, p.PairToken)
+	}
+}
+
+func TestFormatProvisioned_PIOCommandCarriesSecrets(t *testing.T) {
+	p := cli.ProvisionedDevice{
+		DeviceID:      "WB-deadbeef",
+		FactorySecret: "TOPSECRETBYTES",
+		PairToken:     "qrpubvalue",
+	}
+	out := cli.FormatProvisioned(p, "https://wakebox.tech")
+
+	wantSnippets := []string{
+		"pio run -e factory",
+		`-DDEVICE_ID='"WB-deadbeef"'`,
+		`-DFACTORY_SECRET='"TOPSECRETBYTES"'`,
+		"-t upload",
+	}
+	for _, w := range wantSnippets {
+		if !strings.Contains(out, w) {
+			t.Errorf("output missing %q\nfull output:\n%s", w, out)
+		}
+	}
+	// pair_token must NOT appear in the pio command — it's the QR side, not the
+	// firmware side, and leaking it into the build would weaken the trust model.
+	pioBlock := out[strings.Index(out, "pio run"):]
+	if strings.Contains(pioBlock, p.PairToken) {
+		t.Errorf("pair_token leaked into pio command block:\n%s", pioBlock)
 	}
 }
 

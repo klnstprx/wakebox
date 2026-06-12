@@ -30,6 +30,14 @@ func Run(ctx context.Context, ln net.Listener, h http.Handler, shutdownTimeout t
 	srv := &http.Server{
 		Handler:     h,
 		BaseContext: func(net.Listener) context.Context { return baseCtx },
+		// ReadHeaderTimeout caps how long a slow-loris client can dribble
+		// request headers before we give up; IdleTimeout reaps idle
+		// keep-alive connections. We deliberately set neither ReadTimeout
+		// nor WriteTimeout: /v1/poll legitimately holds a response open for
+		// ~25s, and a WriteTimeout shorter than the poll window would kill
+		// every long-poll mid-flight.
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	serveErr := make(chan error, 1)

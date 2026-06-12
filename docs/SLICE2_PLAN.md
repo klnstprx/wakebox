@@ -9,7 +9,7 @@
 After discussion, we're rejecting the email-magic-link model in favor of
 **bookmark-URL auth**: the URL itself is the credential. The user scans a
 QR (or types a one-shot pairing code) and gets a bookmarkable URL like
-`wakebox.io/d/<32-byte-secret>`. That URL is their access. No signup, no
+`wakebox.tech/d/<32-byte-secret>`. That URL is their access. No signup, no
 email, no password.
 
 Why: it's better for privacy (relay never knows who you are), simpler to

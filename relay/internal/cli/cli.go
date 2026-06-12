@@ -2,9 +2,9 @@ package cli
 
 import (
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"wakebox/relay/internal/auth"
@@ -20,12 +20,24 @@ type CreatedBookmark struct {
 	Secret string // raw — embed in URL
 }
 
+// ProvisionedDevice is the printable result of `relay provision-device`. The
+// fields are shown to the operator once: FactorySecret is stored plaintext
+// server-side (the pair endpoint needs the raw secret to verify HMACs), while
+// PairToken is stored only as a hash. Operator transcribes both onto the
+// device label (PairToken → QR) and into the firmware build (FactorySecret →
+// pio -D flag).
+type ProvisionedDevice struct {
+	DeviceID      string
+	FactorySecret string // raw, base64url — flashed into ESP32 NVS at factory time
+	PairToken     string // raw, base64url — encoded in the QR sticker
+}
+
 func CreateDevice(s *store.Store, label string) (CreatedDevice, error) {
 	deviceID, err := newDeviceID()
 	if err != nil {
 		return CreatedDevice{}, fmt.Errorf("generate device id: %w", err)
 	}
-	token, err := newRandomToken()
+	token, err := auth.NewToken()
 	if err != nil {
 		return CreatedDevice{}, fmt.Errorf("generate token: %w", err)
 	}
@@ -67,11 +79,71 @@ func DeleteBookmark(s *store.Store, rawSecret string) error {
 	return nil
 }
 
+// ProvisionDevice generates the per-unit factory secrets and inserts the
+// factory-time device row. The returned struct contains the raw values the
+// operator must record (factory_secret for flashing, pair_token for the QR
+// sticker). In the DB, factory_secret is stored plaintext (the pair endpoint
+// needs the raw secret to verify HMACs); pair_token survives only as a hash.
+func ProvisionDevice(s *store.Store, label string) (ProvisionedDevice, error) {
+	deviceID, err := newDeviceID()
+	if err != nil {
+		return ProvisionedDevice{}, fmt.Errorf("generate device id: %w", err)
+	}
+	factorySecret, err := auth.NewToken()
+	if err != nil {
+		return ProvisionedDevice{}, fmt.Errorf("generate factory secret: %w", err)
+	}
+	pairToken, err := auth.NewToken()
+	if err != nil {
+		return ProvisionedDevice{}, fmt.Errorf("generate pair token: %w", err)
+	}
+
+	if err := s.InsertProvisionedDevice(store.ProvisionedDevice{
+		ID:            deviceID,
+		FactorySecret: factorySecret,
+		PairTokenHash: auth.HashToken(pairToken),
+		Label:         label,
+		CreatedAt:     time.Now().UTC(),
+	}); err != nil {
+		return ProvisionedDevice{}, fmt.Errorf("insert provisioned device: %w", err)
+	}
+	return ProvisionedDevice{
+		DeviceID:      deviceID,
+		FactorySecret: factorySecret,
+		PairToken:     pairToken,
+	}, nil
+}
+
+// FormatProvisioned returns the operator-facing block printed after a
+// successful provision. baseURL becomes the QR target (e.g. https://wakebox.tech).
+// The pio command uses single-quoted-with-embedded-double-quote so the C++
+// preprocessor sees the values as C-string literals.
+func FormatProvisioned(p ProvisionedDevice, baseURL string) string {
+	base := strings.TrimRight(baseURL, "/")
+	return fmt.Sprintf(
+		"device_id:       %s\n"+
+			"factory_secret:  %s  (keep secret; flashed into the device only)\n"+
+			"pair_token:      %s  (encoded in the QR sticker)\n"+
+			"\n"+
+			"QR URL (encode as a QR code on the device label):\n"+
+			"  %s/setup?id=%s&pair=%s\n"+
+			"\n"+
+			"To flash this unit (run from the firmware/ directory):\n"+
+			"  pio run -e factory \\\n"+
+			"      -DDEVICE_ID='\"%s\"' \\\n"+
+			"      -DFACTORY_SECRET='\"%s\"' \\\n"+
+			"      -t upload\n",
+		p.DeviceID, p.FactorySecret, p.PairToken,
+		base, p.DeviceID, p.PairToken,
+		p.DeviceID, p.FactorySecret,
+	)
+}
+
 func CreateBookmark(s *store.Store, deviceID, label string) (CreatedBookmark, error) {
 	if _, err := s.GetDeviceByID(deviceID); err != nil {
 		return CreatedBookmark{}, fmt.Errorf("device %q: %w", deviceID, err)
 	}
-	secret, err := newRandomToken()
+	secret, err := auth.NewToken()
 	if err != nil {
 		return CreatedBookmark{}, fmt.Errorf("generate secret: %w", err)
 	}
@@ -92,12 +164,4 @@ func newDeviceID() (string, error) {
 		return "", err
 	}
 	return "WB-" + hex.EncodeToString(b[:]), nil
-}
-
-func newRandomToken() (string, error) {
-	var b [32]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b[:]), nil
 }

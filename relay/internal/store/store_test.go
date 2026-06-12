@@ -273,7 +273,7 @@ func TestDevices_InsertAndGetByID(t *testing.T) {
 	s := newTestStore(t)
 
 	want := Device{
-		ID:              "WB-7F3A92",
+		ID:              "WB-7f3a92c1",
 		DeviceTokenHash: "hash-abc",
 		Label:           "Living Room",
 		CreatedAt:       time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
@@ -282,7 +282,7 @@ func TestDevices_InsertAndGetByID(t *testing.T) {
 		t.Fatalf("InsertDevice: %v", err)
 	}
 
-	got, err := s.GetDeviceByID("WB-7F3A92")
+	got, err := s.GetDeviceByID("WB-7f3a92c1")
 	if err != nil {
 		t.Fatalf("GetDeviceByID: %v", err)
 	}

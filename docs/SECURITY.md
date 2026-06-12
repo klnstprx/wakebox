@@ -77,13 +77,15 @@ to every device. Mitigations focus disproportionately on this surface.
 The trust bootstrap problem: how does the user prove "I am the legitimate owner of this device"?
 
 - **Per-device factory secret** + **QR-as-claim-token**:
-  - Each device ships with `device_id` (8-char, on QR label) + `factory_secret` (32 random bytes, in NVS only) + a one-shot **pair_token** encoded in the QR.
-  - Server has a factory-time table of `(device_id, hash(factory_secret), hash(pair_token))`.
-  - User scans QR via PWA → POST `/v1/devices/claim {device_id, pair_token}` → server validates the pair_token, marks it used, generates a bookmark URL, returns it to PWA.
-  - **A pair_token can only be used once**. Subsequent claim attempts fail.
-  - Device, after Wi-Fi setup, calls `/v1/devices/pair` with `HMAC(factory_secret, timestamp + device_id)`. Server verifies HMAC against `hash(factory_secret)`, issues a `device_token`.
-- **Replay protection**: pairing HMAC includes a recent timestamp; server rejects if >5 minutes old.
-- **What if an attacker has the QR code (e.g. photographed it on a shelf)?** They can claim it once if it hasn't been claimed yet. After a legitimate claim, the pair_token is dead. Factory reset on the device generates a new pair_token; the QR sticker would need to be regenerated too (handled by support in the rare case).
+  - Each device ships with `device_id` (`WB-` + 8 hex chars, on QR label) + `factory_secret` (32 random bytes, in NVS only) + a one-shot **pair_token** encoded in the QR.
+  - Server stores `(device_id, factory_secret, pair_token_hash)`. The `factory_secret` is stored **plaintext** (not hashed) because HMAC verification needs the secret itself, not a hash. The `pair_token` is stored as its hash — server only ever needs to compare against an incoming raw value. See "Storage of `factory_secret`" below for the threat model around this choice.
+  - User scans QR via PWA → POST `/v1/devices/claim {device_id, pair_token}` → server validates the pair_token, sets `claimed_at`, generates a bookmark URL, returns it to PWA.
+  - **A pair_token is single-use per claim**. A successful claim sets `claimed_at`; subsequent claim attempts against the same device return 410 *unless* a successful re-pair has cleared `claimed_at` (see reset path below).
+  - Device, after Wi-Fi setup, calls `/v1/devices/pair {device_id, ts, hmac}` where `hmac = HMAC-SHA256(factory_secret, "v1\n" + device_id + "\n" + ts)`, base64url-encoded. Server reads the stored `factory_secret`, recomputes the expected HMAC, constant-time compares, and on success issues a `device_token`.
+- **Replay protection**: `ts` must fall within `[server_now - 300, server_now + 30]` seconds (asymmetric — devices lag NTP, they don't run ahead). A monotonic `last_pair_ts` column rejects any `ts <= last_pair_ts` for the same device, closing the in-window replay gap.
+- **Anti-enumeration**: `/v1/devices/claim` collapses "unknown device" and "wrong pair_token" into a single 404. `/v1/devices/pair` collapses "unknown device", "wrong HMAC", and "stale ts" into a single 401. A scanner cannot use either endpoint to enumerate valid `device_id`s.
+- **What if an attacker has the QR code (e.g. photographed it on a shelf)?** They can claim it once if it hasn't been claimed yet. After a legitimate claim, the device's `claimed_at` is set and further claims 410. A reset on the legitimate user's device clears `claimed_at` (via a fresh re-pair handshake the device performs against the still-known `factory_secret`); the attacker's older photo of the same QR remains useless unless they also win the race to claim within the reset window.
+- **Storage of `factory_secret`**: stored plaintext in the `devices` table column. Threat model: a DB-only leak (no VPS shell access) exposes the ability to forge a valid pair for *any* provisioned device at any time — a fresh `ts` always falls inside the replay window, so neither `paired_at` nor `last_pair_ts` *prevents* the forgery. What they buy us is that a forged takeover of an already-paired device is *detectable and disruptive* rather than silent: the forged pair must use a `ts` greater than the device's last legitimate one, which overwrites and thereby revokes the legitimate user's `device_token` and makes its bookmarks 404 — noticeable, not invisible. Acceptable for v1; envelope-encrypt with a master key in the systemd `EnvironmentFile=` is a v2 item, tracked below.
 
 ### Transport (device ↔ relay, browser ↔ relay)
 
@@ -139,6 +141,7 @@ The trust bootstrap problem: how does the user prove "I am the legitimate owner 
 
 - [ ] Hardware flash encryption + secure boot (eFuses) for production firmware
 - [ ] SPKI cert pinning on device
+- [ ] Envelope-encrypt `factory_secret` column (master key in systemd `EnvironmentFile=`) — closes the DB-only-leak forging window described above
 - [ ] device_token rotation (90-day TTL, refresh via factory secret)
 - [ ] Audit log on relay (90d retention) with admin-action review process
 - [ ] Hardware HSM for firmware signing (Yubikey works for v1, dedicated HSM for v2)

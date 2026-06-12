@@ -90,7 +90,7 @@ func newFixture(t *testing.T, opts ...fixtureOpt) *fixture {
 	logger := zerolog.New(logBuf)
 	q := queue.New()
 	return &fixture{
-		router: api.NewRouter(q, s, 50*time.Millisecond, logger, limiter),
+		router: api.NewRouter(q, s, 50*time.Millisecond, logger, limiter, "http://localhost:8080"),
 		queue:  q,
 		store:  s,
 		logBuf: logBuf,

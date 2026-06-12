@@ -30,12 +30,19 @@ type pollResponse struct {
 //go:embed security.txt
 var securityTxt []byte
 
-func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter) http.Handler {
+func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter, baseURL string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(redactingLogger(logger))
 	r.Use(middleware.Recoverer)
 	r.Get("/healthz", healthzHandler(s))
 	r.Get("/.well-known/security.txt", securityTxtHandler())
+	r.Post("/v1/devices/claim", claimHandler(s, limiter, logger, baseURL))
+	r.Post("/v1/devices/pair", pairHandler(s, limiter, logger))
+	r.Group(func(r chi.Router) {
+		r.Use(pwaHeaders)
+		r.Get("/setup", setupHandler(logger))
+		r.Post("/setup/claim", setupClaimHandler(s, limiter, logger, baseURL))
+	})
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBearer(s))
 		r.Get("/v1/poll", pollHandler(q, pollTimeout, logger))

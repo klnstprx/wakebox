@@ -17,7 +17,13 @@ var templatesFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
-var tpl = template.Must(template.ParseFS(templatesFS, "templates/*.html"))
+// Templates are parsed into separate sets because base.html's "content" block
+// is overridden differently by each page. A single ParseFS would last-write-wins
+// the "content" define and silently break whichever page was parsed first.
+var (
+	dashboardTpl = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/dashboard.html", "templates/target_row.html"))
+	setupTpl     = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/setup.html"))
+)
 
 // staticSub is resolved at init time so a malformed embed surfaces at binary
 // startup rather than on the first /static/ request.
@@ -48,11 +54,45 @@ type Dashboard struct {
 }
 
 func RenderDashboard(w io.Writer, d Dashboard) error {
-	return tpl.ExecuteTemplate(w, "base", d)
+	return dashboardTpl.ExecuteTemplate(w, "base", d)
 }
 
 func RenderTargetRow(w io.Writer, r Row) error {
-	return tpl.ExecuteTemplate(w, "target_row", r)
+	return dashboardTpl.ExecuteTemplate(w, "target_row", r)
+}
+
+// Setup is the view-model for the /setup page. Both fields come from the QR
+// query params; either both are populated (post-scan flow) or both empty
+// (typed-URL fallback that just shows scan instructions).
+type Setup struct {
+	DeviceID  string
+	PairToken string
+}
+
+// SetupSuccess is the HTMX swap target for a successful /setup/claim. APSSID
+// is the open AP name the device broadcasts ("WakeBox-XXXXXXXX"), so the user
+// can read it from the page without flipping the device over.
+type SetupSuccess struct {
+	BookmarkURL string
+	APSSID      string
+}
+
+// SetupError swaps in when /setup/claim fails. Message is a single
+// user-facing sentence; "Couldn't claim that device" wraps it as the header.
+type SetupError struct {
+	Message string
+}
+
+func RenderSetup(w io.Writer, s Setup) error {
+	return setupTpl.ExecuteTemplate(w, "base", s)
+}
+
+func RenderSetupSuccess(w io.Writer, s SetupSuccess) error {
+	return setupTpl.ExecuteTemplate(w, "setup_result_success", s)
+}
+
+func RenderSetupError(w io.Writer, e SetupError) error {
+	return setupTpl.ExecuteTemplate(w, "setup_result_error", e)
 }
 
 // StaticHandler serves files under /static/ from the embedded FS.

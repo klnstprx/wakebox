@@ -58,7 +58,7 @@ func TestBackup_ProducesRestorableFile(t *testing.T) {
 	cmd.Env = append(os.Environ(),
 		"WAKEBOX_DB="+srcDB,
 		"WAKEBOX_BACKUP_DIR="+backupDir,
-		"WAKEBOX_BACKUP_REMOTE=",          // skip rclone
+		"WAKEBOX_BACKUP_REMOTE=",            // skip rclone
 		"WAKEBOX_BACKUP_RETENTION_DAYS=999", // don't prune the fresh backup
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
