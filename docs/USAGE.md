@@ -167,7 +167,7 @@ relay [subcommand] [flags]
 
 subcommands:
   serve              run the HTTP relay (default)
-  provision-device   issue per-unit factory secrets + QR URL for a new WakeBox (Slice 3+)
+  provision-device   issue per-unit factory secrets + a scannable setup QR (terminal preview + optional SVG label) for a new WakeBox (Slice 3+)
   create-device      issue a device with a raw device_token (testing / dev only)
   create-bookmark    issue a bookmark URL for an existing device (testing / dev only)
   delete-device      revoke a device (cascades to its bookmarks + targets)
@@ -179,7 +179,7 @@ env:
 ```
 
 `serve` flags: `-addr` (default `:8080`), `-tls-cert`, `-tls-key`.
-`provision-device` flags: `-label`, `-base-url`. Prints `device_id`, `factory_secret`, `pair_token`, the QR URL, and the `env WAKEBOX_DEVICE_ID=… WAKEBOX_FACTORY_SECRET=… pio run -e factory -t upload` flash command (the secrets pass via environment variables that platformio.ini interpolates into C-string macros — `pio run` has no `-D` option). The factory_secret and pair_token are shown once and cannot be recovered.
+`provision-device` flags: `-label`, `-base-url`, `--qr <path>`. Prints `device_id`, `factory_secret`, `pair_token`, the setup URL (`<base>/setup?id=<device_id>&pair=<pair_token>`), and the `env WAKEBOX_DEVICE_ID=… WAKEBOX_FACTORY_SECRET=… pio run -e factory -t upload` flash command (the secrets pass via environment variables that platformio.ini interpolates into C-string macros — `pio run` has no `-D` option). When attached to a terminal it also renders that setup URL as a scannable QR code preview on stderr for instant verification; pass `--qr <file.svg>` to additionally write a printable SVG QR label of the same URL (vector, so it prints crisply at any sticker size). The QR encodes **only** the setup URL (device_id + pair_token) and never the factory_secret. The factory_secret and pair_token are shown once and cannot be recovered.
 `create-device` flags: `-label`. Hand-issues a `device_token` for a device that's flashed with `secrets.h` rather than going through `/v1/devices/pair`.
 `create-bookmark` flags: `-device-id` (required), `-label`, `-base-url`. Hand-issues a bookmark URL without going through `/v1/devices/claim`.
 `delete-device` flags: `-id` (required).

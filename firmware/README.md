@@ -52,6 +52,12 @@ via environment variables (`pio run` has no `-D` option; platformio.ini's
 env WAKEBOX_DEVICE_ID='WB-...' WAKEBOX_FACTORY_SECRET='...' pio run -e factory -t upload
 ```
 
+As part of provisioning, pass `relay provision-device --qr <file.svg>` to emit
+an SVG QR label of the unit's setup URL — print it and apply it to the physical
+device. The same setup URL is also rendered as a scannable QR preview in the
+terminal for quick verification. (The QR encodes only the setup URL, never the
+factory_secret.)
+
 For dev units you can skip the captive portal by pre-seeding Wi-Fi with two
 optional env vars on the same command:
 

@@ -8,6 +8,7 @@ require (
 	github.com/rs/zerolog v1.35.1
 	golang.org/x/time v0.15.0
 	modernc.org/sqlite v1.50.0
+	rsc.io/qr v0.2.0
 )
 
 require (

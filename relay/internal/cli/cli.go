@@ -114,6 +114,15 @@ func ProvisionDevice(s *store.Store, label string) (ProvisionedDevice, error) {
 	}, nil
 }
 
+// SetupURL is the URL encoded in the device's QR sticker and printed in the
+// provisioning block: it carries the device_id and the one-time pair_token so
+// scanning it opens the claim flow. Both the printed text and the QR derive
+// from this one function, so they can never drift apart. It carries no secret
+// beyond the pair_token (never the factory_secret).
+func SetupURL(p ProvisionedDevice, baseURL string) string {
+	return strings.TrimRight(baseURL, "/") + "/setup?id=" + p.DeviceID + "&pair=" + p.PairToken
+}
+
 // FormatProvisioned returns the operator-facing block printed after a
 // successful provision. baseURL becomes the QR target (e.g. https://wakebox.tech).
 // The flash command passes device_id and factory_secret via environment
@@ -121,19 +130,18 @@ func ProvisionDevice(s *store.Store, label string) (ProvisionedDevice, error) {
 // C-string macros the firmware seeds NVS from. The single quotes are
 // belt-and-braces — the values are base64url and already shell-safe.
 func FormatProvisioned(p ProvisionedDevice, baseURL string) string {
-	base := strings.TrimRight(baseURL, "/")
 	return fmt.Sprintf(
 		"device_id:       %s\n"+
 			"factory_secret:  %s  (keep secret; flashed into the device only)\n"+
 			"pair_token:      %s  (encoded in the QR sticker)\n"+
 			"\n"+
 			"QR URL (encode as a QR code on the device label):\n"+
-			"  %s/setup?id=%s&pair=%s\n"+
+			"  %s\n"+
 			"\n"+
 			"To flash this unit (run from the firmware/ directory):\n"+
 			"  env WAKEBOX_DEVICE_ID='%s' WAKEBOX_FACTORY_SECRET='%s' pio run -e factory -t upload\n",
 		p.DeviceID, p.FactorySecret, p.PairToken,
-		base, p.DeviceID, p.PairToken,
+		SetupURL(p, baseURL),
 		p.DeviceID, p.FactorySecret,
 	)
 }

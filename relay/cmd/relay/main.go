@@ -16,6 +16,7 @@ import (
 
 	"wakebox/relay/internal/api"
 	"wakebox/relay/internal/cli"
+	"wakebox/relay/internal/qr"
 	"wakebox/relay/internal/queue"
 	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/server"
@@ -161,6 +162,7 @@ func runProvisionDevice(args []string) {
 	fs := flag.NewFlagSet("provision-device", flag.ExitOnError)
 	label := fs.String("label", "", "device label, e.g. 'Customer #42'")
 	baseURL := fs.String("base-url", cmp.Or(os.Getenv("WAKEBOX_BASE_URL"), "http://localhost:8080"), "URL prefix for the QR target (joined with /setup?id=...&pair=...)")
+	qrPath := fs.String("qr", "", "also write a printable QR label (SVG) for the setup URL to this path")
 	fs.Parse(args)
 
 	s := openStore()
@@ -172,6 +174,26 @@ func runProvisionDevice(args []string) {
 	}
 	fmt.Print(cli.FormatProvisioned(p, *baseURL))
 	fmt.Fprintln(os.Stderr, "(record the pair_token now — only its hash survives in the DB; factory_secret stays readable in the DB but only via direct SQL)")
+
+	// QR of the setup URL: a terminal preview for instant verification in the
+	// provisioning session, plus an optional SVG for the printed sticker. The
+	// code carries only the setup URL (device_id + pair_token) — never the
+	// factory_secret.
+	code, err := qr.Encode(cli.SetupURL(p, *baseURL))
+	if err != nil {
+		log.Fatalf("provision-device: render QR: %v", err)
+	}
+	if isatty.IsTerminal(os.Stderr.Fd()) {
+		fmt.Fprintf(os.Stderr, "\nScan to verify (same URL as above):\n%s\n", qr.Terminal(code, true))
+	}
+	if *qrPath != "" {
+		if err := os.WriteFile(*qrPath, qr.SVG(code), 0o644); err != nil {
+			log.Fatalf("provision-device: write QR label %q: %v", *qrPath, err)
+		}
+		fmt.Fprintf(os.Stderr, "wrote QR label → %s\n", *qrPath)
+	} else {
+		fmt.Fprintln(os.Stderr, "(pass --qr <file.svg> to also write a printable label for the sticker)")
+	}
 }
 
 func runCreateBookmark(args []string) {

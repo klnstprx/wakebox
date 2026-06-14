@@ -229,6 +229,46 @@ func TestFormatProvisioned_PIOCommandCarriesSecrets(t *testing.T) {
 	}
 }
 
+func TestSetupURL(t *testing.T) {
+	p := cli.ProvisionedDevice{
+		DeviceID:      "WB-abc12345",
+		FactorySecret: "FACTORYSECRETVALUE",
+		PairToken:     "PAIRTOKENVALUE",
+	}
+	want := "https://wakebox.tech/setup?id=" + p.DeviceID + "&pair=" + p.PairToken
+
+	tests := []struct {
+		name    string
+		baseURL string
+		want    string
+	}{
+		{"trailing slash trimmed", "https://wakebox.tech/", want},
+		{"no trailing slash", "https://wakebox.tech", want},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cli.SetupURL(p, tt.baseURL); got != tt.want {
+				t.Errorf("SetupURL(%q) = %q, want %q", tt.baseURL, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestFormatProvisioned_EmbedsSetupURL is the drift guard: the URL line printed
+// in the provisioning block and the QR target must both come from SetupURL, so
+// the rendered block must contain SetupURL's output verbatim.
+func TestFormatProvisioned_EmbedsSetupURL(t *testing.T) {
+	p := cli.ProvisionedDevice{
+		DeviceID:      "WB-abc12345",
+		FactorySecret: "FACTORYSECRETVALUE",
+		PairToken:     "PAIRTOKENVALUE",
+	}
+	base := "https://wakebox.tech"
+	if out := cli.FormatProvisioned(p, base); !strings.Contains(out, cli.SetupURL(p, base)) {
+		t.Errorf("FormatProvisioned output does not contain SetupURL(%q):\n%s", base, out)
+	}
+}
+
 func TestCreateDevice_PersistsAndReturnsToken(t *testing.T) {
 	s := newStore(t)
 
