@@ -10,7 +10,11 @@
   <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/static/icons/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-  <link rel="manifest" href="/static/manifest.webmanifest">
+  {{/* The dashboard overrides this with a per-bookmark manifest whose start_url
+       is the user's own secret URL — iOS/Android "Add to Home Screen" launches
+       the manifest's start_url, so a static "/" would send every saved icon to
+       the bare domain. Landing/setup keep this static default. */}}
+  {{block "manifest" .}}<link rel="manifest" href="/static/manifest.webmanifest">{{end}}
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">

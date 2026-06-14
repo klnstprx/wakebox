@@ -2,9 +2,11 @@ package ui
 
 import (
 	"embed"
+	"encoding/json"
 	"html/template"
 	"io"
 	"io/fs"
+	"maps"
 	"mime"
 	"net/http"
 	"strings"
@@ -42,6 +44,35 @@ var staticSub = func() fs.FS {
 	}
 	return sub
 }()
+
+// baseManifest is the canonical static PWA manifest, decoded once at startup.
+// The per-bookmark manifest reuses every field (name, icons, theme) and
+// overrides only start_url/scope, so the two can never drift apart.
+var baseManifest = func() map[string]any {
+	b, err := staticFS.ReadFile("static/manifest.webmanifest")
+	if err != nil {
+		panic(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		panic("decode static manifest: " + err.Error())
+	}
+	return m
+}()
+
+// RenderBookmarkManifest writes a PWA manifest whose start_url and scope point
+// at this bookmark's dashboard (/d/<secret>). "Add to Home Screen" on iOS and
+// Android launches the manifest's start_url, so without a per-bookmark value
+// every saved icon would open the bare domain instead of the user's own secret
+// URL. All other fields are inherited from the canonical static manifest.
+func RenderBookmarkManifest(w io.Writer, secret string) error {
+	m := make(map[string]any, len(baseManifest))
+	maps.Copy(m, baseManifest)
+	path := "/d/" + secret
+	m["start_url"] = path
+	m["scope"] = path
+	return json.NewEncoder(w).Encode(m)
+}
 
 type Row struct {
 	ID     int64

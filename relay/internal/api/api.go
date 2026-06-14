@@ -53,6 +53,7 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger
 		r.Use(auth.WithBookmark(s, logger, onUnknownBookmark(limiter)))
 		r.Use(pwaHeaders)
 		r.Get("/d/{secret}", dashboardHandler(s, logger))
+		r.Get("/d/{secret}/app.webmanifest", bookmarkManifestHandler(logger))
 		r.Post("/d/{secret}/wake/{id}", pwaWakeHandler(q, s, limiter))
 		r.Post("/d/{secret}/targets", addTargetHandler(s, logger))
 		r.Delete("/d/{secret}/targets/{id}", deleteTargetHandler(s))
@@ -238,6 +239,26 @@ func dashboardHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
 			return
 		}
 		writeHTML(w, http.StatusOK, buf.Bytes())
+	}
+}
+
+// bookmarkManifestHandler serves a per-bookmark PWA manifest whose start_url is
+// the user's own /d/<secret> dashboard, so "Add to Home Screen" saves an icon
+// that launches their wake page rather than the bare domain. It lives inside
+// the bookmark group, so auth.WithBookmark has already rejected unknown secrets
+// (404/429) and pwaHeaders has set Cache-Control: no-store before we run.
+func bookmarkManifestHandler(logger zerolog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		secret := chi.URLParam(r, "secret")
+		var buf bytes.Buffer
+		if err := ui.RenderBookmarkManifest(&buf, secret); err != nil {
+			logger.Warn().Err(err).Msg("render bookmark manifest")
+			http.Error(w, "render manifest", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/manifest+json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(buf.Bytes())
 	}
 }
 
