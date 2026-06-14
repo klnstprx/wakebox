@@ -6,7 +6,10 @@
 #include <WiFiClientSecure.h>
 #include <WiFiUdp.h>
 
-#include "secrets.h"
+#include "led.h"
+#include "pair.h"
+#include "portal.h"
+#include "prefs.h"
 
 // ISRG Root X1 — the Let's Encrypt root that signs (via E5/E6/E8/E…
 // intermediates) Cloudflare's free-plan edge certificate for wakebox.tech.
@@ -49,58 +52,102 @@ static WiFiClientSecure secureClient;
 static WiFiUDP udp;
 static WakeOnLan WOL(udp);
 
-static const uint8_t LED_PIN = 2;
+// Built once at the end of setup() so the long-poll loop doesn't churn the
+// Arduino String heap (~3.5k allocations/day at the default 25s cadence
+// otherwise). File-scope but NOT initialized at static-init time: NVS is
+// unreadable before prefs::begin(), so these are assigned from prefs once
+// setup() has the relay URL and minted token in hand.
+static String pollURL;
+static String authHeader;
 
-// LED state machine driven by ledTask on core 0 — runs independently of
-// loop() blocking on the relay long-poll.
-enum class LedMode { Connecting, Idle, WakeBurst };
-static volatile LedMode ledMode = LedMode::Connecting;
-static volatile unsigned long ledModeStart = 0;
-
-static void setLedMode(LedMode m) {
-  ledMode = m;
-  ledModeStart = millis();
-}
-
-static void ledTask(void *) {
-  pinMode(LED_PIN, OUTPUT);
+// device_id and factory_secret are burned at the factory via `pio run -e
+// factory`. A unit that boots without them was never provisioned and cannot
+// ever pair — there is nothing to retry, so we wedge here forever with the
+// Fatal LED pattern rather than spin pointlessly in the pairing loop.
+[[noreturn]] static void fatalUnprovisioned() {
+  setLedMode(LedMode::Fatal);
   for (;;) {
-    unsigned long now = millis();
-    bool on = false;
-    switch (ledMode) {
-      case LedMode::Connecting:
-        on = (now / 100) % 2 == 0;
-        break;
-      case LedMode::Idle:
-        // Free-running heartbeat: 100ms flash every 2s.
-        on = (now % 2000) < 100;
-        break;
-      case LedMode::WakeBurst: {
-        unsigned long t = now - ledModeStart;
-        if (t < 600) {
-          on = (t / 100) % 2 == 0;
-        } else {
-          setLedMode(LedMode::Idle);
-        }
-        break;
-      }
-    }
-    digitalWrite(LED_PIN, on ? HIGH : LOW);
-    vTaskDelay(pdMS_TO_TICKS(20));
+    Serial.println("[boot] FATAL: device_id/factory_secret missing — unit was not factory-flashed");
+    Serial.println("[boot] run `relay provision-device` and flash with the printed env … pio run -e factory command");
+    delay(5000);
   }
 }
 
-static void connectWifi() {
+static void resetButtonTask(void *) {
+  pinMode(0, INPUT_PULLUP);  // GPIO0 = BOOT button
+  uint32_t heldMs = 0;
+  for (;;) {
+    heldMs = (digitalRead(0) == LOW) ? heldMs + 100 : 0;
+    if (heldMs >= 10000) {
+      Serial.println("[reset] BOOT held 10s — wiping wifi + device_token, keeping identity");
+      prefs::clearUserState();
+      setLedMode(LedMode::ApMode);
+      // GPIO0 LOW during reset straps the chip into the ROM serial bootloader —
+      // wait for release before restarting or the device hangs in download mode.
+      while (digitalRead(0) == LOW) vTaskDelay(pdMS_TO_TICKS(50));
+      ESP.restart();
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+}
+
+static void startResetButtonTask() {
+  // Stack 4096: clearUserState() reaches into NVS, which is stack-hungry.
+  xTaskCreatePinnedToCore(resetButtonTask, "reset_btn", 4096, nullptr, 1, nullptr, 0);
+}
+
+// WiFiClientSecure validates the server cert's notBefore/notAfter against
+// the system clock. ESP32 boots at epoch 1970, so we must sync NTP before
+// the first TLS handshake or every poll will fail with "cert not yet valid".
+static bool syncTime() {
+  // Start SNTP only once: re-calling configTime() restarts the daemon and
+  // discards progress already made toward a sync.
+  static bool started = false;
+  if (!started) {
+    configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+    started = true;
+  }
+  Serial.print("[time] syncing");
+  unsigned long start = millis();
+  time_t now = time(nullptr);
+  while (now < 1700000000) {  // 2023-11-14; anything earlier is clearly unsynced
+    if (millis() - start > 15000) {
+      Serial.println("\n[time] sync timeout");
+      return false;
+    }
+    delay(200);
+    Serial.print(".");
+    now = time(nullptr);
+  }
+  Serial.printf("\n[time] synced: epoch=%lld\n", (long long)now);
+  return true;
+}
+
+static void connectWifiOrFailover() {
   setLedMode(LedMode::Connecting);
-  Serial.printf("[wifi] connecting to %s", WIFI_SSID);
+  String ssid = prefs::wifiSsid();
+  Serial.printf("[wifi] connecting to %s", ssid.c_str());
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.begin(ssid.c_str(), prefs::wifiPass().c_str());
 
   unsigned long start = millis();
   unsigned long lastDot = 0;
   while (WiFi.status() != WL_CONNECTED) {
     if (millis() - start > 30000) {
-      Serial.println("\n[wifi] timeout, restarting");
+      // Power-outage rationale: the ESP32 cold-boots in ~2s but consumer
+      // routers take 1–3 min to come back. If the stored creds have worked
+      // before, a 30s timeout almost always means the router is still booting
+      // — clearing them on every blip would strand the device in setup mode
+      // after every power cut. So: proven creds → retry forever; creds that
+      // have NEVER worked → assume a bad password and fall back to the portal.
+      if (prefs::wifiOk()) {
+        Serial.println("\n[wifi] join failed after 30s — creds previously worked, retrying (router may still be booting)");
+        ESP.restart();
+      }
+      Serial.println("\n[wifi] join failed after 30s — creds never worked, clearing and entering setup");
+      setLedMode(LedMode::CredsBad);
+      delay(3000);
+      prefs::clearWifi();
       ESP.restart();
     }
     if (millis() - lastDot > 500) {
@@ -112,28 +159,8 @@ static void connectWifi() {
   Serial.printf("\n[wifi] connected, ip=%s rssi=%d\n",
                 WiFi.localIP().toString().c_str(), WiFi.RSSI());
 
+  prefs::setWifiOk();  // mark these creds proven before returning
   WOL.calculateBroadcastAddress(WiFi.localIP(), WiFi.subnetMask());
-  setLedMode(LedMode::Idle);
-}
-
-// WiFiClientSecure validates the server cert's notBefore/notAfter against
-// the system clock. ESP32 boots at epoch 1970, so we must sync NTP before
-// the first TLS handshake or every poll will fail with "cert not yet valid".
-static void syncTime() {
-  configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
-  Serial.print("[time] syncing");
-  unsigned long start = millis();
-  time_t now = time(nullptr);
-  while (now < 1700000000) { // 2023-11-14; anything earlier is clearly unsynced
-    if (millis() - start > 15000) {
-      Serial.println("\n[time] sync timeout, continuing — TLS may fail until NTP catches up");
-      return;
-    }
-    delay(200);
-    Serial.print(".");
-    now = time(nullptr);
-  }
-  Serial.printf("\n[time] synced: epoch=%lld\n", (long long)now);
 }
 
 static void sendMagicPacketTo(const char *mac) {
@@ -144,15 +171,10 @@ static void sendMagicPacketTo(const char *mac) {
   }
 }
 
-// Built once at startup so the long-poll loop doesn't churn the Arduino String
-// heap (~3.5k allocations/day at the default 25s cadence otherwise).
-static const String pollURL    = String(RELAY_URL) + "/v1/poll";
-static const String authHeader = String("Bearer ") + DEVICE_TOKEN;
-
 static void pollRelay() {
   HTTPClient http;
   http.begin(secureClient, pollURL);
-  http.setTimeout(30000); // > relay's 25s pollTimeout
+  http.setTimeout(30000);  // > relay's 25s pollTimeout
   http.addHeader("Authorization", authHeader);
 
   int code = http.GET();
@@ -185,22 +207,48 @@ void setup() {
   delay(200);
   Serial.println("\n[boot] wakebox");
 
-  // Pin LED driver to core 0; Arduino loop() runs on core 1 by default.
-  xTaskCreatePinnedToCore(ledTask, "led", 2048, nullptr, 1, nullptr, 0);
+  prefs::begin();
+  startLedTask();
+  startResetButtonTask();  // active in EVERY mode, incl. portal + fatal
 
-  connectWifi();
-  syncTime();
+  if (prefs::deviceId().isEmpty() || prefs::factorySecret().isEmpty()) {
+    fatalUnprovisioned();  // [[noreturn]]
+  }
 
-  // Cert pinning: validate the relay's TLS chain against ISRG Root X1
-  // before sending the bearer token. Set once; the same client is reused
-  // for every poll so we don't pay the PEM-parse cost per request.
+  if (prefs::wifiSsid().isEmpty()) {
+    setLedMode(LedMode::ApMode);
+    portal::run(portal::apSsid(prefs::deviceId()));  // [[noreturn]]
+  }
+
+  // Connecting (set inside connectWifiOrFailover) is held through NTP +
+  // pairing; Idle is only set at the end of setup() so the heartbeat
+  // means "actually polling".
+  connectWifiOrFailover();
+
+  while (!syncTime()) {
+    Serial.println("[time] sync failed, retrying in 30s");
+    delay(30000);
+  }
+
+  // Set the CA before the first TLS use — which is now pairing, not the poll.
   secureClient.setCACert(ROOT_CA_PEM);
+
+  if (prefs::deviceToken().isEmpty()) {
+    pair::ensurePaired(secureClient, prefs::relayUrl(), prefs::deviceId(),
+                       prefs::factorySecret());
+  }
+
+  pollURL = prefs::relayUrl() + "/v1/poll";
+  authHeader = "Bearer " + prefs::deviceToken();
+
+  setLedMode(LedMode::Idle);  // heartbeat now means "actually polling"
 }
 
 void loop() {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[wifi] disconnected, reconnecting");
-    connectWifi();
+    connectWifiOrFailover();
+    setLedMode(LedMode::Idle);  // already paired — straight back to polling
   }
   pollRelay();
 }

@@ -25,7 +25,7 @@ type CreatedBookmark struct {
 // server-side (the pair endpoint needs the raw secret to verify HMACs), while
 // PairToken is stored only as a hash. Operator transcribes both onto the
 // device label (PairToken → QR) and into the firmware build (FactorySecret →
-// pio -D flag).
+// WAKEBOX_FACTORY_SECRET env var consumed by the factory pio build).
 type ProvisionedDevice struct {
 	DeviceID      string
 	FactorySecret string // raw, base64url — flashed into ESP32 NVS at factory time
@@ -116,8 +116,10 @@ func ProvisionDevice(s *store.Store, label string) (ProvisionedDevice, error) {
 
 // FormatProvisioned returns the operator-facing block printed after a
 // successful provision. baseURL becomes the QR target (e.g. https://wakebox.tech).
-// The pio command uses single-quoted-with-embedded-double-quote so the C++
-// preprocessor sees the values as C-string literals.
+// The flash command passes device_id and factory_secret via environment
+// variables; platformio.ini's ${sysenv.*} interpolation turns them into the
+// C-string macros the firmware seeds NVS from. The single quotes are
+// belt-and-braces — the values are base64url and already shell-safe.
 func FormatProvisioned(p ProvisionedDevice, baseURL string) string {
 	base := strings.TrimRight(baseURL, "/")
 	return fmt.Sprintf(
@@ -129,10 +131,7 @@ func FormatProvisioned(p ProvisionedDevice, baseURL string) string {
 			"  %s/setup?id=%s&pair=%s\n"+
 			"\n"+
 			"To flash this unit (run from the firmware/ directory):\n"+
-			"  pio run -e factory \\\n"+
-			"      -DDEVICE_ID='\"%s\"' \\\n"+
-			"      -DFACTORY_SECRET='\"%s\"' \\\n"+
-			"      -t upload\n",
+			"  env WAKEBOX_DEVICE_ID='%s' WAKEBOX_FACTORY_SECRET='%s' pio run -e factory -t upload\n",
 		p.DeviceID, p.FactorySecret, p.PairToken,
 		base, p.DeviceID, p.PairToken,
 		p.DeviceID, p.FactorySecret,

@@ -32,10 +32,12 @@ After Slice 3, `firmware/include/secrets.h.example` shrinks to one constant
 (`RELAY_URL`), and the build command for a new unit becomes:
 
 ```fish
-pio run -e factory -DDEVICE_ID=WB-... -DFACTORY_SECRET=... -t upload
+env WAKEBOX_DEVICE_ID='WB-...' WAKEBOX_FACTORY_SECRET='...' pio run -e factory -t upload
 ```
 
-…which is what `relay provision-device` will print for you.
+…which is what `relay provision-device` will print for you. (`pio run` has no
+`-D` option; the per-unit values pass via environment variables that
+platformio.ini's `${sysenv.*}` interpolation turns into C-string macros.)
 
 ## Scope
 
@@ -166,19 +168,15 @@ pair_token:      H4mDx...  (43 chars, public — goes on the QR)
 QR URL (encode as QR code on the sticker):
   https://wakebox.tech/setup?id=WB-3f9a01c2&pair=H4mDx...
 
-To flash this unit:
-  cd firmware
-  pio run -e factory \
-      -DDEVICE_ID='\"WB-3f9a01c2\"' \
-      -DFACTORY_SECRET='\"K9LpW...\"' \
-      -t upload
+To flash this unit (run from the firmware/ directory):
+  env WAKEBOX_DEVICE_ID='WB-3f9a01c2' WAKEBOX_FACTORY_SECRET='K9LpW...' pio run -e factory -t upload
 ```
 
 | Step | Test | Behavior |
 |---|---|---|
 | B1 | `TestCLI_ProvisionDevice_InsertsRow` | Run subcommand against a test store; assert `GetDeviceByID` returns the new device with `factory_secret` and `pair_token_hash` populated, `claimed_at`/`paired_at`/`last_pair_ts` NULL. |
 | B2 | `TestCLI_ProvisionDevice_PrintsQRURL` | Captured stdout contains a URL parseable by `url.Parse` with both `id` and `pair` query params; both match what landed in the DB. |
-| B3 | `TestCLI_ProvisionDevice_PrintsPIOCommand` | Captured stdout contains the `pio run -e factory` line with the correct DEVICE_ID and FACTORY_SECRET substitutions. |
+| B3 | `TestCLI_ProvisionDevice_PrintsPIOCommand` | Captured stdout contains the `env WAKEBOX_DEVICE_ID=… WAKEBOX_FACTORY_SECRET=… pio run -e factory -t upload` flash command with the correct device-id and factory-secret values. |
 | B4 | Update `USAGE.md §Provisioning` | New runbook section; the raw `create-device`/`create-bookmark` invocations move under "Testing / development only". |
 
 ## Phase C — `/v1/devices/claim` endpoint (~2-3h)
@@ -371,6 +369,19 @@ After `POST /save`:
 - On success: continue to pair handshake (Phase G).
 - On failure: clear `wifi_ssid` from NVS, reboot back into AP mode.
   User retries with the correct password.
+
+> **Implementation amendment (user-approved).** F.5 ships with an extra
+> `wifi_ok` NVS flag to distinguish "wrong password" from "router not up yet":
+>
+> - `wifi_ok` is set the first time the device successfully joins the saved
+>   network (i.e. the creds are *proven* good at least once).
+> - A 30s join failure clears the saved Wi-Fi creds and drops to AP mode
+>   **only if `wifi_ok` is unset** — the wrong-password case, where the user
+>   must re-enter creds.
+> - Once `wifi_ok` is set, a failed join retries forever instead of clearing
+>   creds. This handles power outages where the router boots slower than the
+>   ESP32: the device must not strand itself in setup AP mode just because the
+>   network wasn't reachable yet at boot.
 
 ### F.6 — Reset button (~1h)
 

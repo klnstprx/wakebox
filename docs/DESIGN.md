@@ -195,8 +195,9 @@ the access.
 | Connecting Wi-Fi | Blue rapid (5 Hz) | Joining home Wi-Fi |
 | Idle / connected | Blue 100ms flash every 2s | Online, polling relay |
 | Wake fired | Blue 3 fast flashes (~600ms) | Magic packet sent |
-| AP mode (unprovisioned) | Blue slow blink (1 Hz) | Waiting for setup |
-| Wi-Fi creds bad | Blue rapid + 2s pause loop | Setup error — re-pair |
+| AP mode / setup needed | Blue slow blink (1 Hz) | Durable "needs setup" signal — join the AP and enter Wi-Fi creds |
+| Wi-Fi creds bad | Blue rapid + 2s pause loop (~3s transient) | Wrong password — shown briefly before rebooting into AP mode |
+| Unprovisioned / fatal | Blue 3 fast flashes + 1s pause, repeating | device_id or factory_secret missing after factory flash — reflash via `provision-device` |
 | OTA in progress | Blue + red alternating | Updating, do not unplug |
 
 ## Pricing & positioning

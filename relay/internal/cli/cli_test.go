@@ -212,21 +212,20 @@ func TestFormatProvisioned_PIOCommandCarriesSecrets(t *testing.T) {
 	out := cli.FormatProvisioned(p, "https://wakebox.tech")
 
 	wantSnippets := []string{
-		"pio run -e factory",
-		`-DDEVICE_ID='"WB-deadbeef"'`,
-		`-DFACTORY_SECRET='"TOPSECRETBYTES"'`,
-		"-t upload",
+		"pio run -e factory -t upload",
+		`env WAKEBOX_DEVICE_ID='WB-deadbeef'`,
+		`WAKEBOX_FACTORY_SECRET='TOPSECRETBYTES'`,
 	}
 	for _, w := range wantSnippets {
 		if !strings.Contains(out, w) {
 			t.Errorf("output missing %q\nfull output:\n%s", w, out)
 		}
 	}
-	// pair_token must NOT appear in the pio command — it's the QR side, not the
+	// pair_token must NOT appear in the flash command — it's the QR side, not the
 	// firmware side, and leaking it into the build would weaken the trust model.
-	pioBlock := out[strings.Index(out, "pio run"):]
-	if strings.Contains(pioBlock, p.PairToken) {
-		t.Errorf("pair_token leaked into pio command block:\n%s", pioBlock)
+	flashBlock := out[strings.Index(out, "env WAKEBOX_DEVICE_ID"):]
+	if strings.Contains(flashBlock, p.PairToken) {
+		t.Errorf("pair_token leaked into flash command block:\n%s", flashBlock)
 	}
 }
 

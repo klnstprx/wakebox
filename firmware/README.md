@@ -22,20 +22,63 @@ ESP32 firmware. PlatformIO + Arduino C++.
    ```
    Re-login for the group change to take effect.
 
-4. Copy and fill in secrets:
+4. Copy the secrets header. Post-Slice-3 it holds only `RELAY_URL` — the
+   relay base URL that seeds the `relay_url` NVS key on first boot. Per-unit
+   identity (device_id, factory_secret) and Wi-Fi creds are no longer compiled
+   in; they arrive via NVS (see below). The default `RELAY_URL` already points
+   at production, so editing is usually unnecessary:
    ```fish
    cp include/secrets.h.example include/secrets.h
-   nvim include/secrets.h
+   nvim include/secrets.h   # only if you need a non-default relay URL
    ```
 
 ## Build / flash / monitor
+
+NVS lives in its own flash partition and **survives reflashes** — identity
+(`device_id`, `factory_secret`), Wi-Fi creds, and the issued `device_token`
+all persist across a normal `pio run -t upload`. Only `pio run -t erase` wipes
+it. Seeds (compile-time macros) never overwrite an existing NVS key, so
+changing `RELAY_URL` or re-provisioning a unit requires `pio run -t erase`
+first.
+
+### Factory / first flash
+
+A brand-new unit needs its per-unit identity. Run `relay provision-device`
+(on the relay host) — it prints the exact command, which passes the secrets
+via environment variables (`pio run` has no `-D` option; platformio.ini's
+`${sysenv.*}` interpolation turns them into C-string macros):
+
+```fish
+env WAKEBOX_DEVICE_ID='WB-...' WAKEBOX_FACTORY_SECRET='...' pio run -e factory -t upload
+```
+
+For dev units you can skip the captive portal by pre-seeding Wi-Fi with two
+optional env vars on the same command:
+
+```fish
+env WAKEBOX_DEVICE_ID='WB-...' WAKEBOX_FACTORY_SECRET='...' \
+    WAKEBOX_WIFI_SSID='my-2ghz-ssid' WAKEBOX_WIFI_PASS='my-pass' \
+    pio run -e factory -t upload
+```
+
+### Daily dev
+
+Once a unit has been factory-flashed, reflashing firmware does **not** touch
+its NVS identity, so the plain commands are all you need:
 
 ```fish
 pio run                          # build
 pio run -t upload                # build + flash via /dev/ttyUSB0
 pio device monitor               # serial console at 115200
 pio run -t upload -t monitor     # all in one
+pio run -t erase                 # wipe NVS (forces re-seed + re-provision)
 ```
+
+### Reset button
+
+Hold **BOOT (GPIO0)** for 10s → wipes Wi-Fi creds + the issued device token
+(identity `device_id` / `factory_secret` survive) → reboots into the setup AP
+mode for re-onboarding.
 
 ## LSP setup (clangd)
 
