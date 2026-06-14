@@ -1,13 +1,52 @@
+/* WakeBox PWA — adaptive light/dark design system.
+ *
+ * Tokens live in :root (light defaults) and are overridden under
+ * prefers-color-scheme: dark. Components reference tokens only, never raw
+ * colors, so the two themes stay in lockstep. No inline styles anywhere —
+ * the strict CSP (script-src/style-src 'self') depends on it. */
+
 :root {
-  --bg: #0b1220;
-  --panel: #131c2f;
-  --panel-edge: #1f2a44;
-  --text: #e6ecf5;
-  --text-dim: #93a3bf;
-  --accent: #5aa9ff;
-  --accent-press: #3d8ad6;
-  --danger: #ff6b6b;
-  --radius: 10px;
+  color-scheme: light dark;
+
+  --bg: #eef2f9;
+  --surface: #ffffff;
+  --surface-2: #f1f4fa;
+  --border: #dce3ef;
+  --text: #111a2b;
+  --text-dim: #5b6a86;
+  --accent: #2f7ff0;
+  --accent-press: #2566c9;
+  --accent-contrast: #ffffff;
+  --danger: #d64545;
+  --ok: #1f9d63;
+  --warn-bg: #fff6e6;
+  --warn-border: #ffd591;
+  --warn-text: #8a5500;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.1);
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --maxw: 560px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1220;
+    --surface: #131c2f;
+    --surface-2: #0e1729;
+    --border: #1f2a44;
+    --text: #e6ecf5;
+    --text-dim: #93a3bf;
+    --accent: #5aa9ff;
+    --accent-press: #3d8ad6;
+    --accent-contrast: #06111f;
+    --danger: #ff6b6b;
+    --ok: #56d39a;
+    --warn-bg: #2a2008;
+    --warn-border: #5c4a12;
+    --warn-text: #f0c674;
+    --shadow: none;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -17,60 +56,258 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
 }
 
+/* ---- app shell ---- */
+
 header {
-  padding: 1.25rem 1rem;
-  border-bottom: 1px solid var(--panel-edge);
+  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
 }
-header h1 {
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: var(--maxw);
+  margin: 0 auto;
+}
+.brand img { width: 26px; height: 26px; display: block; }
+.brand h1 {
   margin: 0;
-  font-size: 1.25rem;
-  letter-spacing: 0.02em;
-  color: var(--accent);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--text);
 }
 
 main {
-  max-width: 560px;
+  max-width: var(--maxw);
   margin: 0 auto;
   padding: 1rem;
+  padding: max(1rem, env(safe-area-inset-top)) 1rem 2rem;
   display: grid;
   gap: 1.25rem;
 }
 
+/* ---- cards ---- */
+
+.card,
 section {
-  background: var(--panel);
-  border: 1px solid var(--panel-edge);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1rem;
+  padding: 1.1rem;
+  box-shadow: var(--shadow);
 }
+.card-title,
 section h2 {
   margin: 0 0 0.75rem 0;
-  font-size: 0.95rem;
-  font-weight: 600;
+  font-size: 0.8rem;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-dim);
 }
+
+h2.step-title {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 1.2rem;
+  color: var(--text);
+  margin: 0 0 0.35rem 0;
+}
+.muted { color: var(--text-dim); }
+.step-hint {
+  color: var(--text-dim);
+  margin: 0 0 1rem 0;
+  font-size: 0.95rem;
+}
+
+/* ---- buttons ---- */
+
+button, .btn {
+  font: inherit;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface-2);
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+  transition: background 0.12s ease, opacity 0.12s ease;
+}
+.btn-primary, button.wake, form button[type="submit"] {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+}
+.btn-primary:active, button.wake:active, form button[type="submit"]:active {
+  background: var(--accent-press);
+}
+.btn-ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text);
+}
+.btn-block { display: block; width: 100%; }
+.btn-lg { padding: 0.8rem 1.1rem; font-size: 1.05rem; }
+.btn.is-ok, button.is-ok { background: var(--ok); color: #fff; border-color: transparent; }
+button[disabled] { opacity: 0.6; cursor: default; }
+button.error { outline: 2px solid var(--danger); outline-offset: 1px; }
+
+button.delete {
+  background: transparent;
+  border-color: transparent;
+  color: var(--danger);
+  font-size: 1.2rem;
+  line-height: 1;
+  padding: 0.3rem 0.55rem;
+}
+
+/* ---- stepper ---- */
+
+ol.stepper {
+  list-style: none;
+  display: flex;
+  margin: 0 0 1.25rem 0;
+  padding: 0;
+}
+ol.stepper .step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  position: relative;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  text-align: center;
+}
+ol.stepper .step::before {
+  content: "";
+  position: absolute;
+  top: 13px;
+  right: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--border);
+  z-index: 0;
+}
+ol.stepper .step:first-child::before { display: none; }
+.step-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  color: var(--text-dim);
+  font-weight: 700;
+  font-size: 0.85rem;
+  position: relative;
+  z-index: 1;
+}
+ol.stepper .step.is-active .step-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+ol.stepper .step.is-active { color: var(--text); font-weight: 600; }
+ol.stepper .step.is-done .step-dot {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+
+.step-panel[hidden] { display: none; }
+
+/* ---- credential / link card ---- */
+
+.link-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+  margin: 0.25rem 0 0.75rem;
+}
+.wake-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9rem;
+  word-break: break-all;
+  color: var(--text);
+}
+.link-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.link-actions > * { flex: 1; text-align: center; min-width: 7rem; text-decoration: none; }
+
+/* ---- callouts ---- */
+
+.callout {
+  border-radius: var(--radius-sm);
+  padding: 0.7rem 0.85rem;
+  margin: 0.75rem 0;
+  font-size: 0.92rem;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.callout--warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+.callout strong { font-weight: 700; }
+
+/* ---- how-to (add to home screen) ---- */
+
+ul.howto {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.92rem;
+  color: var(--text-dim);
+}
+ul.howto strong { color: var(--text); font-weight: 600; }
+
+/* ordered procedure (e.g. the join-Wi-Fi steps) — keeps the numerals */
+ol.steps-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.4rem;
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.95rem;
+}
+ol.steps-list strong { font-weight: 600; }
+
+/* ---- targets ---- */
 
 ul#targets {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 0.5rem;
+  gap: 0.6rem;
 }
-
 li.target {
   display: grid;
   grid-template-columns: 1fr auto auto;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  background: #0e1729;
-  border: 1px solid var(--panel-edge);
-  border-radius: var(--radius);
+  gap: 0.5rem 0.6rem;
+  padding: 0.8rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 li.target .label { font-weight: 600; }
 li.target .mac {
@@ -78,49 +315,39 @@ li.target .mac {
   grid-row: 2;
   color: var(--text-dim);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
 
-button {
-  font: inherit;
-  border: 0;
-  border-radius: 8px;
-  padding: 0.55rem 0.9rem;
-  cursor: pointer;
+.empty-state {
+  text-align: center;
+  color: var(--text-dim);
+  padding: 1.5rem 0.5rem;
 }
-button.wake {
-  background: var(--accent);
-  color: #06111f;
-  font-weight: 600;
-}
-button.wake:active { background: var(--accent-press); }
-button.delete {
-  background: transparent;
-  color: var(--danger);
-  font-size: 1.25rem;
-  padding: 0.25rem 0.5rem;
-}
-button[disabled] { opacity: 0.7; cursor: default; }
-button.error { outline: 2px solid var(--danger); outline-offset: 1px; }
+.empty-state .emoji { font-size: 1.8rem; display: block; margin-bottom: 0.4rem; }
+/* The empty-state is always rendered right after #targets; hide it as soon as
+ * the list has a row (HTMX adds/removes <li> live, so this stays correct). */
+#targets:not(:empty) + .empty-state { display: none; }
 
-form {
-  display: grid;
-  gap: 0.5rem;
-}
-input[type="text"] {
-  background: #0e1729;
+/* ---- forms ---- */
+
+form { display: grid; gap: 0.6rem; }
+.field { display: grid; gap: 0.3rem; }
+label { font-size: 0.85rem; color: var(--text-dim); font-weight: 600; }
+input[type="text"], input[type="password"] {
+  background: var(--surface-2);
   color: var(--text);
-  border: 1px solid var(--panel-edge);
-  border-radius: 8px;
-  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.75rem;
   font: inherit;
+  width: 100%;
 }
-input[type="text"]:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-form button[type="submit"] {
-  background: var(--accent);
-  color: #06111f;
-  font-weight: 600;
-}
+input:focus { outline: none; border-color: var(--accent); }
+
+/* ---- htmx indicator (htmx's own injected styles are disabled via the
+ * htmx-config meta in base.html, so we own this) ---- */
+.htmx-indicator { opacity: 0; transition: opacity 0.2s ease; }
+.htmx-request .htmx-indicator,
+.htmx-request.htmx-indicator { opacity: 1; }
+
+a { color: var(--accent); }

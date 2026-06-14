@@ -1,25 +1,72 @@
 (function () {
-  // Reset the "Add a target" form on a successful submit. Lives here (not as
-  // hx-on::after-request="...") because inline event handlers violate CSP.
+  // All interactivity lives in this external file: inline handlers
+  // (hx-on / onclick) violate the strict CSP (script-src 'self').
+
+  function flash(el, text, ms) {
+    var original = el.getAttribute("data-label") || el.textContent;
+    el.setAttribute("data-label", original);
+    el.textContent = text;
+    el.disabled = true;
+    el.classList.add("is-ok");
+    setTimeout(function () {
+      el.textContent = original;
+      el.disabled = false;
+      el.classList.remove("is-ok");
+    }, ms || 1500);
+  }
+
+  // ---- Copy-to-clipboard (the wake URL). The value is carried in
+  // data-copy so we never depend on DOM text layout. ----
+  document.body.addEventListener("click", function (evt) {
+    var copyBtn = evt.target.closest("[data-copy]");
+    if (copyBtn) {
+      var value = copyBtn.getAttribute("data-copy");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(value).then(
+          function () { flash(copyBtn, "Copied ✓"); },
+          function () { flash(copyBtn, "Press & hold the link"); }
+        );
+      } else {
+        flash(copyBtn, "Press & hold the link");
+      }
+      return;
+    }
+
+    // ---- Stepper advance. The flow container carries data-active-step;
+    // panels and step pips are tagged with data-step. Advancing reveals the
+    // next panel and repaints the pips. ----
+    var nextBtn = evt.target.closest("[data-step-next]");
+    if (nextBtn) {
+      var flow = nextBtn.closest("[data-active-step]");
+      if (!flow) return;
+      var current = parseInt(flow.getAttribute("data-active-step"), 10) || 1;
+      var next = current + 1;
+      flow.setAttribute("data-active-step", String(next));
+
+      flow.querySelectorAll(".step-panel").forEach(function (panel) {
+        panel.hidden = parseInt(panel.getAttribute("data-step"), 10) !== next;
+      });
+      flow.querySelectorAll("ol.stepper .step").forEach(function (pip) {
+        var n = parseInt(pip.getAttribute("data-step"), 10);
+        pip.classList.toggle("is-done", n < next);
+        pip.classList.toggle("is-active", n === next);
+      });
+      flow.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+
   document.body.addEventListener("htmx:afterRequest", function (evt) {
     var elt = evt.detail.elt;
     if (!elt || !evt.detail.successful) return;
 
+    // Reset the "Add a target" form after a successful submit.
     if (elt.matches && elt.matches(".add-target form")) {
       elt.reset();
     }
 
-    // Flash "Sent ✓" on a successful wake (Wake button has hx-swap="none" so
-    // HTMX itself doesn't touch the DOM — the only feedback the user gets is
-    // from this listener).
+    // Wake buttons use hx-swap="none", so this flash is the only feedback.
     if (elt.classList && elt.classList.contains("wake")) {
-      var original = elt.textContent;
-      elt.textContent = "Sent ✓";
-      elt.disabled = true;
-      setTimeout(function () {
-        elt.textContent = original;
-        elt.disabled = false;
-      }, 1500);
+      flash(elt, "Sent ✓");
     }
   });
 

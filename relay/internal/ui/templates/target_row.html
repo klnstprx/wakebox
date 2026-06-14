@@ -1,7 +1,7 @@
 {{define "target_row"}}<li id="target-{{.ID}}" class="target">
   <span class="label">{{.Label}}</span>
   <span class="mac">{{.MAC}}</span>
-  <button class="wake"
+  <button class="wake btn btn-primary"
           hx-post="/d/{{.Secret}}/wake/{{.ID}}"
           hx-swap="none">Wake</button>
   <button class="delete"

@@ -3,7 +3,9 @@ package api
 import (
 	"bytes"
 	"errors"
+	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -96,10 +98,17 @@ func setupClaimHandler(s *store.Store, limiter *ratelimit.Limiter, logger zerolo
 			return
 		}
 
+		bookmarkURL := base + "/d/" + bookmarkSecret
+		// mailto bodies are RFC 6068, not form-encoded: spaces must be %20, not +.
+		mailtoEsc := func(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+		body := "Open this link to wake your PC:\n\n" + bookmarkURL + "\n\nKeep it private — anyone with this link can wake your devices."
+		mailto := "mailto:?subject=" + mailtoEsc("My WakeBox wake link") + "&body=" + mailtoEsc(body)
+
 		var buf bytes.Buffer
 		if err := ui.RenderSetupSuccess(&buf, ui.SetupSuccess{
-			BookmarkURL: base + "/d/" + bookmarkSecret,
+			BookmarkURL: bookmarkURL,
 			APSSID:      deviceAPSSID(deviceID),
+			MailtoHref:  template.URL(mailto),
 		}); err != nil {
 			logger.Warn().Err(err).Msg("render setup success")
 			renderSetupError(w, logger, "Claim succeeded but we couldn't render the result. Reload this page.")
@@ -110,6 +119,11 @@ func setupClaimHandler(s *store.Store, limiter *ratelimit.Limiter, logger zerolo
 }
 
 func renderSetupError(w http.ResponseWriter, logger zerolog.Logger, msg string) {
+	// The claim form now lives outside the swap target, so on an HTMX error we
+	// retarget into the small #setup-error slot rather than replacing the whole
+	// flow. Non-HTMX clients ignore these headers — harmless.
+	w.Header().Set("HX-Retarget", "#setup-error")
+	w.Header().Set("HX-Reswap", "innerHTML")
 	var buf bytes.Buffer
 	if err := ui.RenderSetupError(&buf, ui.SetupError{Message: msg}); err != nil {
 		logger.Warn().Err(err).Msg("render setup error")

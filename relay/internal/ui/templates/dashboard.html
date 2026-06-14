@@ -1,22 +1,26 @@
 {{define "content"}}
-<section class="targets">
-  <h2>Targets</h2>
-  <ul id="targets">
-    {{range .Rows}}{{template "target_row" .}}{{end}}
-  </ul>
+<section class="card targets">
+  <h2>Your PCs</h2>
+  <ul id="targets">{{range .Rows}}{{template "target_row" .}}{{end}}</ul>
+  <div class="empty-state">
+    <span class="emoji">🖥️</span>
+    No PCs yet — add the computer you want to wake below.
+  </div>
 </section>
 
-<section class="add-target">
-  <h2>Add a target</h2>
-  <form hx-post="/d/{{.Secret}}/targets"
-        hx-target="#targets"
-        hx-swap="beforeend">
-    <label for="t-label">Label</label>
-    <input id="t-label" type="text" name="label" placeholder="e.g. Desktop" required>
-    <label for="t-mac">MAC</label>
-    <input id="t-mac" type="text" name="mac" placeholder="AA:BB:CC:DD:EE:FF"
-           pattern="^([0-9A-Fa-f]{2}[\-:]){5}[0-9A-Fa-f]{2}$" required>
-    <button type="submit">Add</button>
+<section class="card add-target">
+  <h2>Add a PC</h2>
+  <form hx-post="/d/{{.Secret}}/targets" hx-target="#targets" hx-swap="beforeend">
+    <div class="field">
+      <label for="t-label">Name</label>
+      <input id="t-label" type="text" name="label" placeholder="e.g. Office desktop" required maxlength="40">
+    </div>
+    <div class="field">
+      <label for="t-mac">MAC address</label>
+      <input id="t-mac" type="text" name="mac" placeholder="AA:BB:CC:DD:EE:FF"
+             pattern="^([0-9A-Fa-f]{2}[\-:]){5}[0-9A-Fa-f]{2}$" required>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">Add PC</button>
   </form>
 </section>
 {{end}}

@@ -82,8 +82,8 @@ func TestSetup_ClaimAlreadyClaimed_RendersError(t *testing.T) {
 		t.Fatalf("second claim: status = %d, want 200 (error partial); body=%q", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "setup-error") {
-		t.Errorf("expected error partial markup; body=%q", body)
+	if rec.Header().Get("HX-Retarget") != "#setup-error" {
+		t.Errorf("error path should retarget the swap to #setup-error; got HX-Retarget=%q", rec.Header().Get("HX-Retarget"))
 	}
 	if !strings.Contains(body, "reset button") {
 		t.Errorf("error message should mention the reset button so user knows the recovery path; body=%q", body)
@@ -105,8 +105,11 @@ func TestSetup_ClaimWrongPairToken_RendersError(t *testing.T) {
 		t.Fatalf("status = %d, want 200 (error partial)", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "setup-error") {
-		t.Errorf("expected error partial markup; body=%q", body)
+	if rec.Header().Get("HX-Retarget") != "#setup-error" {
+		t.Errorf("error path should retarget the swap to #setup-error; got HX-Retarget=%q", rec.Header().Get("HX-Retarget"))
+	}
+	if !strings.Contains(body, "QR code") {
+		t.Errorf("wrong pair token should render the 'couldn't match … QR code' message; body=%q", body)
 	}
 }
 
@@ -129,8 +132,8 @@ func TestSetup_ClaimOversizedBody_RendersError(t *testing.T) {
 		t.Fatalf("status = %d, want 200 (error partial preserves HTMX contract); body=%q", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "setup-error") {
-		t.Errorf("expected error partial markup; body=%q", body)
+	if rec.Header().Get("HX-Retarget") != "#setup-error" {
+		t.Errorf("error path should retarget the swap to #setup-error; got HX-Retarget=%q", rec.Header().Get("HX-Retarget"))
 	}
 	// The apostrophe is HTML-escaped in the rendered partial, so match an
 	// unambiguous unescaped fragment of the "couldn't read the form" message.

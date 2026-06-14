@@ -5,11 +5,18 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"strings"
 
 	"wakebox/relay/internal/store"
 )
+
+// .webmanifest isn't in Go's built-in MIME table; register it so the static
+// handler serves the PWA manifest with the type browsers expect.
+func init() {
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 //go:embed templates/*.html
 var templatesFS embed.FS
@@ -23,6 +30,7 @@ var staticFS embed.FS
 var (
 	dashboardTpl = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/dashboard.html", "templates/target_row.html"))
 	setupTpl     = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/setup.html"))
+	landingTpl   = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/landing.html"))
 )
 
 // staticSub is resolved at init time so a malformed embed surfaces at binary
@@ -71,10 +79,22 @@ type Setup struct {
 
 // SetupSuccess is the HTMX swap target for a successful /setup/claim. APSSID
 // is the open AP name the device broadcasts ("WakeBox-XXXXXXXX"), so the user
-// can read it from the page without flipping the device over.
+// can read it from the page without flipping the device over. MailtoHref is a
+// pre-built "mailto:" link (no JS) that lets the user email the wake URL to
+// themselves as a backup.
 type SetupSuccess struct {
 	BookmarkURL string
 	APSSID      string
+	MailtoHref  template.URL
+}
+
+// Landing is the view-model for the public "/" page. It carries no per-user
+// state — it's a static signpost shown on the bare domain.
+type Landing struct{}
+
+// RenderLanding writes the bare-domain signpost page.
+func RenderLanding(w io.Writer, l Landing) error {
+	return landingTpl.ExecuteTemplate(w, "base", l)
 }
 
 // SetupError swaps in when /setup/claim fails. Message is a single

@@ -1,33 +1,67 @@
 {{define "content"}}
-<section class="setup">
+<section class="card">
   {{if .DeviceID}}
-    <h2>Set up your WakeBox</h2>
-    <p>Device ID on the sticker: <strong>{{.DeviceID}}</strong>.</p>
-    <p>Make sure this matches the label on the bottom of your unit, then tap below to receive your wake URL.</p>
-    <form hx-post="/setup/claim" hx-target="#setup-result" hx-swap="outerHTML">
-      <input type="hidden" name="device_id" value="{{.DeviceID}}">
-      <input type="hidden" name="pair_token" value="{{.PairToken}}">
-      <button type="submit">Claim this device</button>
-    </form>
-    <div id="setup-result"></div>
+  <div class="setup-flow" id="setup-flow" data-active-step="1">
+    <ol class="stepper">
+      <li class="step is-active" data-step="1"><span class="step-dot">1</span><span class="step-name">Claim</span></li>
+      <li class="step" data-step="2"><span class="step-dot">2</span><span class="step-name">Save link</span></li>
+      <li class="step" data-step="3"><span class="step-dot">3</span><span class="step-name">Wi-Fi</span></li>
+    </ol>
+    <div class="step-panel" data-step="1">
+      <h2 class="step-title">Claim your WakeBox</h2>
+      <p class="step-hint">Device <strong>{{.DeviceID}}</strong>. Check this matches the label on the bottom of your unit, then claim it to get your wake link.</p>
+      <form hx-post="/setup/claim" hx-target="#setup-flow" hx-swap="outerHTML">
+        <input type="hidden" name="device_id" value="{{.DeviceID}}">
+        <input type="hidden" name="pair_token" value="{{.PairToken}}">
+        <button type="submit" class="btn btn-primary btn-block btn-lg">Claim this device</button>
+      </form>
+      <div id="setup-error"></div>
+    </div>
+  </div>
   {{else}}
-    <h2>Set up your WakeBox</h2>
-    <p>Scan the QR code on the bottom of your device to begin. Typing the URL by hand is fine too, as long as you have the device ID and pair token from the sticker.</p>
+  <h2 class="step-title">Set up your WakeBox</h2>
+  <p class="step-hint">Scan the QR code on the bottom of your device to begin. Typing the URL by hand works too, as long as you include the device ID and pair token from the sticker.</p>
   {{end}}
 </section>
 {{end}}
 
 {{define "setup_result_success"}}
-<section id="setup-result" class="setup-success">
-  <h3>Done — bookmark this URL</h3>
-  <p><a href="{{.BookmarkURL}}">{{.BookmarkURL}}</a></p>
-  <p>Next step: join the <strong>{{.APSSID}}</strong> Wi-Fi network from this phone. Your phone should pop up a Wi-Fi setup page automatically. Enter your home Wi-Fi password there and the device will start working.</p>
-</section>
+<div class="setup-flow" id="setup-flow" data-active-step="2">
+  <ol class="stepper">
+    <li class="step is-done" data-step="1"><span class="step-dot">1</span><span class="step-name">Claim</span></li>
+    <li class="step is-active" data-step="2"><span class="step-dot">2</span><span class="step-name">Save link</span></li>
+    <li class="step" data-step="3"><span class="step-dot">3</span><span class="step-name">Wi-Fi</span></li>
+  </ol>
+  <div class="step-panel" data-step="2">
+    <h2 class="step-title">Save your wake link</h2>
+    <p class="step-hint">This link is how you’ll wake your PC from now on.</p>
+    <div class="link-card"><span class="wake-url">{{.BookmarkURL}}</span></div>
+    <div class="link-actions">
+      <button type="button" class="btn btn-primary" data-copy="{{.BookmarkURL}}">Copy link</button>
+      <a class="btn btn-ghost" href="{{.MailtoHref}}">Email it to me</a>
+    </div>
+    <div class="callout callout--warn">
+      <strong>This link is your only key.</strong> There is no password reset. Save it now — bookmark it, add it to your home screen, or email it to yourself.
+    </div>
+    <ul class="howto">
+      <li><strong>iPhone:</strong> tap Share, then <strong>Add to Home Screen</strong>.</li>
+      <li><strong>Android:</strong> tap the ⋮ menu, then <strong>Add to Home screen</strong> (or Install app).</li>
+    </ul>
+    <button type="button" class="btn btn-primary btn-block btn-lg" data-step-next>I’ve saved it →</button>
+  </div>
+  <div class="step-panel" data-step="3" hidden>
+    <h2 class="step-title">Connect your WakeBox to Wi-Fi</h2>
+    <p class="step-hint">Last step — give the device your home Wi-Fi so it can reach the internet.</p>
+    <ol class="steps-list">
+      <li>On this phone, open Wi-Fi settings and join the network <strong>{{.APSSID}}</strong>.</li>
+      <li>A setup page should open automatically. If it doesn’t, visit <strong>http://192.168.4.1/</strong> in your browser.</li>
+      <li>Enter your home Wi-Fi name and password (2.4 GHz only), then tap Save.</li>
+    </ol>
+    <div class="callout">When the device’s light settles into a slow heartbeat, it’s connected. Open your saved wake link to start waking your PC.</div>
+  </div>
+</div>
 {{end}}
 
 {{define "setup_result_error"}}
-<section id="setup-result" class="setup-error">
-  <h3>Couldn't claim that device</h3>
-  <p>{{.Message}}</p>
-</section>
+<p class="callout callout--warn">{{.Message}}</p>
 {{end}}

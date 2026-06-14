@@ -34,6 +34,8 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger
 	r := chi.NewRouter()
 	r.Use(redactingLogger(logger))
 	r.Use(middleware.Recoverer)
+	r.Use(securityHeaders)
+	r.Get("/", landingHandler(logger))
 	r.Get("/healthz", healthzHandler(s))
 	r.Get("/.well-known/security.txt", securityTxtHandler())
 	r.Post("/v1/devices/claim", claimHandler(s, limiter, logger, baseURL))
@@ -156,6 +158,51 @@ func healthzHandler(s *store.Store) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	}
+}
+
+// contentSecurityPolicy is intentionally strict: the whole UI is server-
+// rendered with external CSS/JS only (no inline <script>/<style>, no eval),
+// so 'self' covers scripts, styles, images, XHR (htmx), and the manifest.
+// base-uri/object-src/frame-ancestors 'none' close off injection and
+// clickjacking vectors. If a future template needs an inline asset, hash it or
+// move it to a file rather than relaxing this.
+const contentSecurityPolicy = "default-src 'self'; " +
+	"base-uri 'none'; " +
+	"object-src 'none'; " +
+	"frame-ancestors 'none'; " +
+	"form-action 'self'; " +
+	"img-src 'self' data:; " +
+	"style-src 'self'; " +
+	"script-src 'self'; " +
+	"connect-src 'self'; " +
+	"manifest-src 'self'"
+
+// securityHeaders applies origin-wide hardening to every response. Per-route
+// concerns (no-store, no-referrer on authenticated pages) stay in pwaHeaders.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// landingHandler serves the public bare-domain signpost. No auth, no secret —
+// it's safe to cache briefly at the edge.
+func landingHandler(logger zerolog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var buf bytes.Buffer
+		if err := ui.RenderLanding(&buf, ui.Landing{}); err != nil {
+			logger.Warn().Err(err).Msg("render landing")
+			http.Error(w, "render landing", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		writeHTML(w, http.StatusOK, buf.Bytes())
 	}
 }
 
