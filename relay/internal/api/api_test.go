@@ -114,6 +114,10 @@ func TestPwaWakeHandler_QueuesForBookmarkDevice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InsertTarget: %v", err)
 	}
+	// Online so the wake queues rather than offline-short-circuiting.
+	if err := f.store.TouchLastSeen(deviceID, time.Now().UTC()); err != nil {
+		t.Fatalf("TouchLastSeen: %v", err)
+	}
 
 	req := httptest.NewRequest(http.MethodPost, wakeURL(bookmarkSecret, targetID), nil)
 	rec := httptest.NewRecorder()
@@ -526,6 +530,11 @@ func insertWakeTarget(t *testing.T, f *fixture) int64 {
 	})
 	if err != nil {
 		t.Fatalf("InsertTarget: %v", err)
+	}
+	// Mark the device online so the wake isn't offline-short-circuited. Tests
+	// that want the offline path override this with a stale TouchLastSeen.
+	if err := f.store.TouchLastSeen(deviceID, time.Now().UTC()); err != nil {
+		t.Fatalf("TouchLastSeen: %v", err)
 	}
 	return id
 }

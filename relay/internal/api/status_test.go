@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -255,8 +256,10 @@ func TestPwaWake_DeliveredReturns200(t *testing.T) {
 }
 
 func TestPwaWake_NoPollerReturns202(t *testing.T) {
-	// With no poller and a tiny delivery wait, the wake is queued but not picked
-	// up → 202, and quickly (well under a second).
+	// Device is online (recently polled) but no poller is currently blocked in
+	// q.Wait, and the delivery wait is tiny: the wake is queued but not picked up
+	// in time → 202 quickly, with the command left buffered for the next poll
+	// (within the TTL window).
 	f := newFixture(t, withWakeDeliveryWait(20*time.Millisecond))
 	targetID := insertWakeTarget(t, f)
 
@@ -283,6 +286,38 @@ func TestPwaWake_NoPollerReturns202(t *testing.T) {
 	}
 	if cmd.Target != "AA:BB:CC:DD:EE:FF" {
 		t.Errorf("buffered target = %q, want AA:BB:CC:DD:EE:FF", cmd.Target)
+	}
+}
+
+func TestPwaWake_OfflineShortCircuits202(t *testing.T) {
+	// A device that hasn't checked in (no last_seen) is offline: the wake must
+	// return 202 immediately WITHOUT enqueuing — no stale command left to fire on
+	// the next reconnect — and without burning the delivery wait.
+	f := newFixture(t, withWakeDeliveryWait(2*time.Second))
+	targetID := insertWakeTarget(t, f)
+	// Override insertWakeTarget's fresh stamp with a stale one: device is offline.
+	if err := f.store.TouchLastSeen(deviceID, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatalf("TouchLastSeen: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, wakeURL(bookmarkSecret, targetID), nil)
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	f.router.ServeHTTP(rec, req)
+	elapsed := time.Since(start)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("wake (offline) status = %d, want 202; body=%q", rec.Code, rec.Body.String())
+	}
+	if elapsed > time.Second {
+		t.Errorf("offline wake took %v, want immediate 202 (no delivery wait)", elapsed)
+	}
+
+	// Nothing must have been queued — the offline box won't fire a stale wake later.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := f.queue.Wait(ctx, deviceID); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("offline wake left a command queued (err=%v), want nothing buffered", err)
 	}
 }
 

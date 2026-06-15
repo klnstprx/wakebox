@@ -74,7 +74,7 @@
     if (elt.classList && elt.classList.contains("wake")) {
       var status = evt.detail.xhr ? evt.detail.xhr.status : 0;
       if (status === 202) {
-        flash(elt, "Queued — WakeBox may be offline", { cls: "is-warn", ms: 2500 });
+        flash(elt, "WakeBox didn’t respond — is it online?", { cls: "is-warn", ms: 4000 });
       } else {
         flash(elt, "Sent ✓");
       }

@@ -126,6 +126,62 @@ func TestQueue_Push_AckLessDeliversWithoutPanic(t *testing.T) {
 	}
 }
 
+func TestQueue_DiscardsStaleCommand(t *testing.T) {
+	// A command queued while the device was offline (older than ttl) must be
+	// skipped, and the first fresh command returned instead. Uses an injected
+	// clock so the test doesn't sleep.
+	q := New()
+	base := time.Unix(1_700_000_000, 0)
+	q.ttl = 5 * time.Second
+	q.now = func() time.Time { return base }
+
+	if _, queued := q.PushWithAck("d", Command{Target: "STALE"}); !queued {
+		t.Fatal("push stale: queued=false")
+	}
+
+	// Clock jumps past the TTL, then a fresh command arrives.
+	q.now = func() time.Time { return base.Add(6 * time.Second) }
+	fresh := Command{Target: "FRESH"}
+	if _, queued := q.PushWithAck("d", fresh); !queued {
+		t.Fatal("push fresh: queued=false")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got, err := q.Wait(ctx, "d")
+	if err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if got != fresh {
+		t.Errorf("Wait returned %+v, want %+v (stale command should be discarded)", got, fresh)
+	}
+}
+
+func TestQueue_AllStaleDrainThenTimeout(t *testing.T) {
+	// When every buffered command is stale (the offline backlog), Wait drains
+	// them all and then blocks — no stale wake is delivered. This is the first
+	// poll after a reconnect flushing the backlog.
+	q := New()
+	base := time.Unix(1_700_000_000, 0)
+	q.ttl = 5 * time.Second
+	q.now = func() time.Time { return base }
+
+	for range 3 {
+		if _, queued := q.PushWithAck("d", Command{Target: "OLD"}); !queued {
+			t.Fatal("push old: queued=false")
+		}
+	}
+
+	// Clock jumps a minute: all three are stale.
+	q.now = func() time.Time { return base.Add(time.Minute) }
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := q.Wait(ctx, "d"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait err=%v, want DeadlineExceeded (all commands stale)", err)
+	}
+}
+
 func TestQueue_ContextCancellation(t *testing.T) {
 	q := New()
 	ctx, cancel := context.WithCancel(context.Background())

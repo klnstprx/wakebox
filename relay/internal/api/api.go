@@ -33,10 +33,10 @@ var securityTxt []byte
 func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter, baseURL string, wakeDeliveryWait time.Duration) http.Handler {
 	// A device is "online" if its last_seen is fresher than this window. A
 	// device parked in a long-poll stamps last_seen at the start of each poll,
-	// so the window must comfortably exceed a full poll cycle: 2*pollTimeout
-	// (the gap between two consecutive poll starts in the worst case) plus a
-	// 10s margin for the device's reconnect/round-trip.
-	onlineWindow := 2*pollTimeout + 10*time.Second
+	// so the window must exceed one full poll cycle (else a healthy device
+	// flickers offline between polls). pollTimeout + 15s clears a 25s cycle with
+	// margin while keeping offline detection reasonably snappy (~40s).
+	onlineWindow := pollTimeout + 15*time.Second
 
 	r := chi.NewRouter()
 	r.Use(redactingLogger(logger))
@@ -63,7 +63,7 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger
 		r.Get("/d/{secret}", dashboardHandler(s, logger, onlineWindow))
 		r.Get("/d/{secret}/status", deviceStatusHandler(s, logger, onlineWindow))
 		r.Get("/d/{secret}/app.webmanifest", bookmarkManifestHandler(logger))
-		r.Post("/d/{secret}/wake/{id}", pwaWakeHandler(q, s, limiter, wakeDeliveryWait))
+		r.Post("/d/{secret}/wake/{id}", pwaWakeHandler(q, s, limiter, wakeDeliveryWait, onlineWindow))
 		r.Post("/d/{secret}/targets", addTargetHandler(s, logger))
 		r.Delete("/d/{secret}/targets/{id}", deleteTargetHandler(s))
 	})
@@ -429,7 +429,7 @@ func deleteTargetHandler(s *store.Store) http.HandlerFunc {
 	}
 }
 
-func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter, wakeDeliveryWait time.Duration) http.HandlerFunc {
+func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter, wakeDeliveryWait, onlineWindow time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Bookmark debounce first (shorter window catches double-taps
 		// before they consume the per-device budget).
@@ -455,6 +455,18 @@ func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter, 
 				return
 			}
 			http.Error(w, "lookup target", http.StatusInternalServerError)
+			return
+		}
+
+		// Honest offline feedback: if the box hasn't checked in within the online
+		// window, don't queue a wake that would only fire (stale) on its next
+		// reconnect — answer 202 immediately so the user learns it didn't go
+		// through, without the full wakeDeliveryWait dead-air. A DB hiccup
+		// (err != nil) is not grounds to block a wake, so we only short-circuit on
+		// a confident "offline" reading.
+		if dev, derr := s.GetDeviceByID(deviceID); derr == nil &&
+			devicePresence(dev.LastSeen, !dev.LastSeen.IsZero(), time.Now(), onlineWindow) != ui.PresenceOnline {
+			w.WriteHeader(http.StatusAccepted)
 			return
 		}
 
