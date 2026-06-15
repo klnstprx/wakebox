@@ -18,6 +18,29 @@
     }, ms);
   }
 
+  // Transient status toast for wake feedback. A single fixed-position element,
+  // so the message never resizes the button/row that triggered it (unlike
+  // flash(), which mutates the control's own text). role=status + aria-live
+  // announce it to screen readers.
+  var toastEl = null;
+  var toastTimer = null;
+  function toast(message, variant) {
+    if (!toastEl) {
+      toastEl = document.createElement("div");
+      toastEl.setAttribute("role", "status");
+      toastEl.setAttribute("aria-live", "polite");
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = message;
+    toastEl.className = "toast toast--" + (variant || "ok") + " show";
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+    }
+    toastTimer = setTimeout(function () {
+      toastEl.classList.remove("show");
+    }, 3500);
+  }
+
   // ---- Copy-to-clipboard (the wake URL). The value is carried in
   // data-copy so we never depend on DOM text layout. ----
   document.body.addEventListener("click", function (evt) {
@@ -67,16 +90,17 @@
       elt.reset();
     }
 
-    // Wake buttons use hx-swap="none", so this flash is the only feedback.
-    // The relay distinguishes delivery: 200 means a connected device picked
-    // the command up; 202 means it was queued but nothing was listening (the
-    // box is likely offline). 4xx/5xx fall through to htmx:responseError.
+    // Wake buttons use hx-swap="none", so this toast is the only feedback. We
+    // toast rather than relabel the button so the long offline message can't
+    // resize the row. The relay distinguishes delivery: 200 means a connected
+    // device picked the command up; 202 means it was queued but nothing was
+    // listening (the box is likely offline). 4xx/5xx → htmx:responseError.
     if (elt.classList && elt.classList.contains("wake")) {
       var status = evt.detail.xhr ? evt.detail.xhr.status : 0;
       if (status === 202) {
-        flash(elt, "WakeBox didn’t respond — is it online?", { cls: "is-warn", ms: 4000 });
+        toast("WakeBox didn’t respond — is it online?", "warn");
       } else {
-        flash(elt, "Sent ✓");
+        toast("Sent ✓", "ok");
       }
     }
   });

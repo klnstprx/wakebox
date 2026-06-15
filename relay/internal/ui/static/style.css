@@ -168,6 +168,39 @@ button, .btn {
 button[disabled] { opacity: 0.6; cursor: default; }
 button.error { outline: 2px solid var(--danger); outline-offset: 1px; }
 
+/* Transient status toast (wake feedback). Fixed + centered so the message
+ * never resizes the button/row that triggered it. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  z-index: 50;
+  transform: translateX(-50%) translateY(0.5rem);
+  max-width: min(30rem, calc(100vw - 2rem));
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 8px 28px rgba(16, 24, 40, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.toast--ok { background: var(--ok); color: #fff; border-color: transparent; }
+.toast--warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-color: var(--warn-border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast.show { transition: opacity 0.18s ease; transform: translateX(-50%); }
+}
+
 button.delete {
   background: transparent;
   border-color: transparent;
