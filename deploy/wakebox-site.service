@@ -1,0 +1,29 @@
+[Unit]
+Description=WakeBox landing page
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=wakebox
+Group=wakebox
+WorkingDirectory=/var/lib/wakebox-site
+Environment=WAKEBOX_SITE_DB=/var/lib/wakebox-site/waitlist.db
+Environment=WAKEBOX_TRUST_CF_IP=1
+# Set the real repo before launch; the default is a placeholder.
+Environment=WAKEBOX_REPO_URL=https://github.com/wakebox/wakebox
+# Plain HTTP on a local port — a front proxy (Caddy/nginx/Cloudflare) terminates
+# TLS and routes the apex per site/README.md "Apex routing".
+ExecStart=/usr/local/bin/wakebox-site -addr 127.0.0.1:8080
+Restart=on-failure
+RestartSec=5
+
+# Hardening (mirrors wakebox-relay.service)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wakebox-site
+
+[Install]
+WantedBy=multi-user.target
