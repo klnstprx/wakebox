@@ -9,38 +9,80 @@
 
 namespace portal {
 
-// Setup form. %s is replaced once at run() entry with the device ID. No JS, no
-// external assets. NEVER echo user input back into this page.
+// The portal pages mirror the WakeBox PWA (same palette, system font, card,
+// accent button, brand mark) while staying fully self-contained: no JS, no
+// external assets — the AP has no upstream internet, so nothing can be fetched.
+// NEVER echo user input back into these pages.
+//
+// FORM_PAGE is an snprintf format string, so every literal '%' in it must be
+// doubled ('%%'). The shared macros below are deliberately percent-free (the
+// card width uses vw math, not '%'), so they're safe to drop into a format
+// string and a plain page alike.
+
+// Brand mark: the same rounded blue power-tile as the PWA favicon. Attributes
+// are quoted (matching favicon.svg) — an unquoted value before "/>" would pull
+// the slash into the value (fill="#2f7ff0/" → invalid → black tile).
+#define BRAND_SVG \
+  "<svg viewBox=\"0 0 512 512\" aria-hidden=\"true\">" \
+  "<rect width=\"512\" height=\"512\" rx=\"96\" fill=\"#2f7ff0\"/>" \
+  "<g fill=\"none\" stroke=\"#fff\" stroke-width=\"48\" stroke-linecap=\"round\">" \
+  "<path d=\"M325 158 A120 120 0 1 1 187 158\"/><path d=\"M256 100 V236\"/></g></svg>"
+
+// Document head + shared CSS: the PWA's light/dark token palette, layout, card,
+// and brand styling. Leaves <style> open so each page appends its own rules.
+#define PORTAL_HEAD \
+  "<!DOCTYPE html><html lang=en><head><meta charset=utf-8>" \
+  "<meta name=viewport content=\"width=device-width,initial-scale=1,viewport-fit=cover\">" \
+  "<meta name=color-scheme content=\"light dark\"><title>WakeBox setup</title><style>" \
+  ":root{--bg:#eef2f9;--sf:#fff;--bd:#dce3ef;--tx:#111a2b;--dm:#5b6a86;--ac:#2f7ff0;--ap:#2566c9;--oc:#fff}" \
+  "@media(prefers-color-scheme:dark){:root{--bg:#0b1220;--sf:#131c2f;--bd:#1f2a44;--tx:#e6ecf5;--dm:#93a3bf;--ac:#5aa9ff;--ap:#3d8ad6;--oc:#06111f}}" \
+  "*{box-sizing:border-box}" \
+  "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.25rem;" \
+  "background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}" \
+  ".card{width:min(23rem,100vw - 2.5rem);background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:1.4rem}" \
+  ".brand{display:flex;align-items:center;gap:.5rem;margin-bottom:1.2rem}" \
+  ".brand svg{width:26px;height:26px;flex:none}.brand b{font-size:1.15rem}" \
+  "h2{margin:0 0 .35rem;font-size:1.2rem}"
+
 static const char FORM_PAGE[] PROGMEM =
-    "<!DOCTYPE html><html><head><meta charset=utf-8>"
-    "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
-    "<title>WakeBox setup</title>"
-    "<style>body{font-family:sans-serif;margin:2em;max-width:24em}"
-    // %% — this is an snprintf format string; a literal percent must be doubled.
-    "input{display:block;width:100%%;margin:.4em 0;padding:.5em;box-sizing:border-box}"
-    "button{padding:.6em 1.2em}.n{color:#666;font-size:.85em}.e{color:#c00}</style>"
-    "</head><body><h2>WakeBox setup</h2>"
-    "<p class=n>Device %s</p>"
-    "%s"  // error line slot (empty or the <p class=e>...</p> block)
+    PORTAL_HEAD
+    // FORM_PAGE-only rules. '%' is doubled here — this is an snprintf format string.
+    ".dev{margin:0 0 1.1rem;color:var(--dm);font-size:.82rem;font-family:ui-monospace,Menlo,monospace}"
+    "label{display:block;margin:.85rem 0 .3rem;color:var(--dm);font-size:.85rem;font-weight:600}"
+    "input{display:block;width:100%%;padding:.65rem .75rem;color:var(--tx);background:var(--bg);"
+    "border:1px solid var(--bd);border-radius:8px;font:inherit}"
+    "input:focus{outline:none;border-color:var(--ac)}"
+    "button{width:100%%;margin-top:1.2rem;padding:.7rem 1rem;color:var(--oc);background:var(--ac);"
+    "border:0;border-radius:8px;font:inherit;font-weight:600}"
+    "button:active{background:var(--ap)}"
+    ".n{margin:1.1rem 0 0;color:var(--dm);font-size:.82rem}"
+    ".e{margin:.7rem 0 0;color:#d64545;font-size:.9rem;font-weight:600}"
+    "</style></head><body>"
+    "<div class=card>"
+    "<div class=brand>" BRAND_SVG "<b>WakeBox</b></div>"
+    "<h2>Connect to Wi-Fi</h2>"
+    "<p class=dev>Device %s</p>"  // device id
+    "%s"                          // error slot (empty, or ERR_LINE)
     "<form method=POST action=/save>"
-    "<label>Wi-Fi network<input name=ssid maxlength=32></label>"
+    "<label>Wi-Fi network<input name=ssid maxlength=32 autofocus></label>"
     "<label>Password<input type=password name=password maxlength=63></label>"
-    "<button type=submit>Save</button></form>"
+    "<button type=submit>Save &amp; connect</button></form>"
     "<p class=n>2.4 GHz networks only.</p>"
-    "</body></html>";
+    "</div></body></html>";
 
 static const char ERR_LINE[] PROGMEM =
     "<p class=e>Enter a Wi-Fi network name.</p>";
 
 static const char SAVED_PAGE[] PROGMEM =
-    "<!DOCTYPE html><html><head><meta charset=utf-8>"
-    "<meta name=viewport content=\"width=device-width,initial-scale=1\">"
-    "<title>WakeBox setup</title>"
-    "<style>body{font-family:sans-serif;margin:2em;max-width:24em}</style>"
-    "</head><body><h2>Connecting</h2>"
-    "<p>Connecting to your Wi-Fi &mdash; if the light returns to slow blinking, "
-    "the password was wrong; reconnect to this network and try again.</p>"
-    "</body></html>";
+    PORTAL_HEAD
+    "p{margin:0;color:var(--dm)}"
+    "</style></head><body>"
+    "<div class=card>"
+    "<div class=brand>" BRAND_SVG "<b>WakeBox</b></div>"
+    "<h2>Connecting&hellip;</h2>"
+    "<p>WakeBox is joining your Wi-Fi. If the light goes back to a slow blink, "
+    "the password didn't work &mdash; reconnect to this network and try again.</p>"
+    "</div></body></html>";
 
 // iOS/macOS probe Apple's "Success" page; returning anything else (here a
 // meta-refresh to the portal root) triggers the captive popup.
@@ -107,10 +149,14 @@ void run(const String& ssid) {
   setLedMode(LedMode::ApMode);
 
   // Build the form page once (one-shot allocation). The error slot is empty on
-  // the initial render; handleSave() rebuilds with ERR_LINE on bad input.
-  char buf[sizeof(FORM_PAGE) + DEVICE_ID_HEADROOM];
-  snprintf(buf, sizeof(buf), FORM_PAGE, prefs::deviceId().c_str(), "");
-  formPage = buf;
+  // the initial render; handleSave() rebuilds with ERR_LINE on bad input. Scoped
+  // so the ~2 KB stack buffer is freed before the forever poll loop — formPage
+  // keeps the rendered HTML on the heap.
+  {
+    char buf[sizeof(FORM_PAGE) + DEVICE_ID_HEADROOM];
+    snprintf(buf, sizeof(buf), FORM_PAGE, prefs::deviceId().c_str(), "");
+    formPage = buf;
+  }
 
   WiFi.mode(WIFI_AP);
   // Open network, default config — AP IP is 192.168.4.1 (no softAPConfig).
