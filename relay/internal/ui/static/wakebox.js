@@ -2,17 +2,20 @@
   // All interactivity lives in this external file: inline handlers
   // (hx-on / onclick) violate the strict CSP (script-src 'self').
 
-  function flash(el, text, ms) {
+  function flash(el, text, opts) {
+    opts = opts || {};
+    var cls = opts.cls || "is-ok";
+    var ms = opts.ms || 1500;
     var original = el.getAttribute("data-label") || el.textContent;
     el.setAttribute("data-label", original);
     el.textContent = text;
     el.disabled = true;
-    el.classList.add("is-ok");
+    el.classList.add(cls);
     setTimeout(function () {
       el.textContent = original;
       el.disabled = false;
-      el.classList.remove("is-ok");
-    }, ms || 1500);
+      el.classList.remove(cls);
+    }, ms);
   }
 
   // ---- Copy-to-clipboard (the wake URL). The value is carried in
@@ -65,8 +68,16 @@
     }
 
     // Wake buttons use hx-swap="none", so this flash is the only feedback.
+    // The relay distinguishes delivery: 200 means a connected device picked
+    // the command up; 202 means it was queued but nothing was listening (the
+    // box is likely offline). 4xx/5xx fall through to htmx:responseError.
     if (elt.classList && elt.classList.contains("wake")) {
-      flash(elt, "Sent ✓");
+      var status = evt.detail.xhr ? evt.detail.xhr.status : 0;
+      if (status === 202) {
+        flash(elt, "Queued — WakeBox may be offline", { cls: "is-warn", ms: 2500 });
+      } else {
+        flash(elt, "Sent ✓");
+      }
     }
   });
 

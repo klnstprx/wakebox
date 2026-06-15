@@ -1,0 +1,25 @@
+{{define "device_status"}}
+<div id="device-status"
+     hx-get="/d/{{.Secret}}/status"
+     hx-trigger="every 5s"
+     hx-swap="outerHTML">
+  {{if .Online}}
+  <span class="status-pill status-pill--online"><span class="status-dot"></span>Online</span>
+  {{else if .Offline}}
+  <span class="status-pill status-pill--offline"><span class="status-dot"></span>Offline · last seen {{.LastSeenAgo}} ago</span>
+  {{else}}
+  <div class="status-waiting">
+    <span class="status-pill status-pill--waiting"><span class="spinner"></span>Waiting for your WakeBox to connect…</span>
+    <details class="status-help">
+      <summary>Not connecting?</summary>
+      <ul>
+        <li>Double-check the Wi-Fi password you entered.</li>
+        <li>WakeBox joins <strong>2.4 GHz</strong> networks only — not 5 GHz.</li>
+        <li>Make sure the device has power and its light is on.</li>
+        <li>If your router just restarted, give it a minute to finish booting.</li>
+      </ul>
+    </details>
+  </div>
+  {{end}}
+</div>
+{{end}}

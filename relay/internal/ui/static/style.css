@@ -158,6 +158,13 @@ button, .btn {
 .btn-block { display: block; width: 100%; }
 .btn-lg { padding: 0.8rem 1.1rem; font-size: 1.05rem; }
 .btn.is-ok, button.is-ok { background: var(--ok); color: #fff; border-color: transparent; }
+/* Wake queued but not picked up by a connected device (HTTP 202) — warn rather
+ * than claim success, since the box is probably offline. */
+.btn.is-warn, button.is-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-color: var(--warn-border);
+}
 button[disabled] { opacity: 0.6; cursor: default; }
 button.error { outline: 2px solid var(--danger); outline-offset: 1px; }
 
@@ -265,7 +272,63 @@ ol.stepper .step.is-done .step-dot {
   border-color: var(--warn-border);
   color: var(--warn-text);
 }
+.callout--ok {
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  border-color: var(--ok);
+  color: var(--text);
+}
 .callout strong { font-weight: 700; }
+
+/* ---- device presence (dashboard pill + setup connection check) ---- */
+
+.device-status-card { padding-bottom: 1rem; }
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  margin: 0;
+}
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex: 0 0 auto;
+}
+.status-pill--online { color: var(--ok); border-color: var(--ok); }
+.status-pill--online .status-dot { background: var(--ok); }
+.status-pill--offline .status-dot { background: var(--text-dim); }
+.status-pill--waiting { color: var(--text-dim); }
+
+/* CSP-safe spinner: a CSS-only ring, no inline styles, no JS. */
+.spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  flex: 0 0 auto;
+  animation: status-spin 0.8s linear infinite;
+}
+@keyframes status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
+
+.status-waiting { display: grid; gap: 0.6rem; }
+.status-help { font-size: 0.9rem; color: var(--text-dim); }
+.status-help summary { cursor: pointer; font-weight: 600; color: var(--text); }
+.status-help ul { margin: 0.5rem 0 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+.status-help strong { color: var(--text); font-weight: 600; }
+.setup-status { display: grid; gap: 0.6rem; margin-top: 0.75rem; }
 
 /* ---- how-to (add to home screen) ---- */
 

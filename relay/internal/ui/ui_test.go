@@ -66,6 +66,105 @@ func TestRenderLanding_LinksStaticManifest(t *testing.T) {
 	}
 }
 
+func TestRenderDeviceStatus_States(t *testing.T) {
+	const secret = "sekret"
+	tests := []struct {
+		name        string
+		status      ui.DeviceStatus
+		wantContain []string
+		wantAbsent  []string
+	}{
+		{
+			name:   "online",
+			status: ui.DeviceStatus{Secret: secret, Presence: ui.PresenceOnline},
+			wantContain: []string{
+				"status-pill--online", "Online",
+				`hx-get="/d/` + secret + `/status"`, `hx-trigger="every 5s"`,
+			},
+			wantAbsent: []string{"spinner", "Not connecting?"},
+		},
+		{
+			name:        "offline seen",
+			status:      ui.DeviceStatus{Secret: secret, Presence: ui.PresenceOffline, LastSeenAgo: "5 minutes"},
+			wantContain: []string{"status-pill--offline", "Offline", "5 minutes ago"},
+			wantAbsent:  []string{"spinner"},
+		},
+		{
+			name:        "never seen",
+			status:      ui.DeviceStatus{Secret: secret, Presence: ui.PresenceNeverSeen},
+			wantContain: []string{"spinner", "Waiting for your WakeBox", "Not connecting?", "2.4"},
+			wantAbsent:  []string{"status-pill--online"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := ui.RenderDeviceStatus(&buf, tc.status); err != nil {
+				t.Fatalf("RenderDeviceStatus: %v", err)
+			}
+			body := buf.String()
+			for _, want := range tc.wantContain {
+				if !strings.Contains(body, want) {
+					t.Errorf("body missing %q\nbody=%s", want, body)
+				}
+			}
+			for _, absent := range tc.wantAbsent {
+				if strings.Contains(body, absent) {
+					t.Errorf("body unexpectedly contains %q\nbody=%s", absent, body)
+				}
+			}
+		})
+	}
+}
+
+func TestRenderSetupStatus_States(t *testing.T) {
+	const (
+		devID = "WB-ABC123"
+		pair  = "pair-tok-xyz"
+	)
+
+	t.Run("waiting polls", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := ui.RenderSetupStatus(&buf, ui.SetupStatus{DeviceID: devID, PairToken: pair, Connected: false}); err != nil {
+			t.Fatalf("RenderSetupStatus: %v", err)
+		}
+		body := buf.String()
+		for _, want := range []string{
+			"spinner", "Not connecting?",
+			"/setup/status?id=" + devID,
+			"pair=" + pair,
+			`hx-trigger="load, every 3s"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("waiting partial missing %q\nbody=%s", want, body)
+			}
+		}
+		// Anti-leak: no bookmark secret path anywhere in the widget.
+		if strings.Contains(body, "/d/") {
+			t.Errorf("setup status must not embed a bookmark URL; body=%s", body)
+		}
+	})
+
+	t.Run("connected stops polling", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := ui.RenderSetupStatus(&buf, ui.SetupStatus{DeviceID: devID, PairToken: pair, Connected: true}); err != nil {
+			t.Fatalf("RenderSetupStatus: %v", err)
+		}
+		body := buf.String()
+		if !strings.Contains(body, "connected and ready") {
+			t.Errorf("connected partial missing the ready message; body=%s", body)
+		}
+		// The connected partial must NOT re-poll, or it would never stop.
+		if strings.Contains(body, "hx-trigger") || strings.Contains(body, "hx-get") {
+			t.Errorf("connected partial must omit the polling trigger; body=%s", body)
+		}
+		// Still no bookmark secret leaked.
+		if strings.Contains(body, "/d/") {
+			t.Errorf("connected partial must not embed a bookmark URL; body=%s", body)
+		}
+	})
+}
+
 func TestStaticHandler_ServesEmbeddedFile(t *testing.T) {
 	h := ui.StaticHandler()
 	req := httptest.NewRequest(http.MethodGet, "/static/style.css", nil)

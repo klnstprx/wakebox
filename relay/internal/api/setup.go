@@ -109,9 +109,56 @@ func setupClaimHandler(s *store.Store, limiter *ratelimit.Limiter, logger zerolo
 			BookmarkURL: bookmarkURL,
 			APSSID:      deviceAPSSID(deviceID),
 			MailtoHref:  template.URL(mailto),
+			DeviceID:    deviceID,
+			PairToken:   pairToken,
 		}); err != nil {
 			logger.Warn().Err(err).Msg("render setup success")
 			renderSetupError(w, logger, "Claim succeeded but we couldn't render the result. Reload this page.")
+			return
+		}
+		writeHTML(w, http.StatusOK, buf.Bytes())
+	}
+}
+
+// setupStatusHandler is the HTMX-refresh target for the step-3 connection-check
+// widget. Unauthenticated (only id+pair are known at setup time), so it's
+// rate-limited via the per-IP unauth bucket exactly like setupClaimHandler.
+//
+// Anti-enumeration: a bad pair token or unknown device id (both ErrNotFound)
+// renders the same "waiting to connect" partial a valid-but-not-yet-online
+// device would — the response never reveals whether the device exists. The
+// bookmark secret is deliberately absent here; the connected partial just tells
+// the user to open the wake link they already saved.
+func setupStatusHandler(s *store.Store, limiter *ratelimit.Limiter, logger zerolog.Logger, onlineWindow time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ok, retry := limiter.AllowUnauthIP(limiter.ClientIP(r)); !ok {
+			write429(w, retry)
+			return
+		}
+		deviceID := strings.TrimSpace(r.URL.Query().Get("id"))
+		pairToken := strings.TrimSpace(r.URL.Query().Get("pair"))
+
+		connected := false
+		if deviceID != "" && pairToken != "" {
+			lastSeen, everSeen, err := s.PresenceByPairToken(deviceID, auth.HashToken(pairToken))
+			switch {
+			case err == nil:
+				connected = devicePresence(lastSeen, everSeen, time.Now(), onlineWindow) == ui.PresenceOnline
+			case errors.Is(err, store.ErrNotFound):
+				// Unknown device or wrong pair token: render waiting, don't leak.
+			default:
+				logger.Warn().Err(err).Msg("setup status: presence lookup")
+			}
+		}
+
+		var buf bytes.Buffer
+		if err := ui.RenderSetupStatus(&buf, ui.SetupStatus{
+			DeviceID:  deviceID,
+			PairToken: pairToken,
+			Connected: connected,
+		}); err != nil {
+			logger.Warn().Err(err).Msg("render setup status")
+			http.Error(w, "render setup status", http.StatusInternalServerError)
 			return
 		}
 		writeHTML(w, http.StatusOK, buf.Bytes())

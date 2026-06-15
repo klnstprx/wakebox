@@ -78,6 +78,15 @@ func (s *Store) GetDeviceByTokenHash(tokenHash string) (Device, error) {
 	return s.getDevice(`SELECT id, device_token_hash, label, created_at, last_seen FROM devices WHERE device_token_hash = ?`, tokenHash)
 }
 
+// TouchLastSeen stamps devices.last_seen for deviceID. Callers use it on every
+// poll to drive the dashboard's online/offline presence indicator. A no-op for
+// an unknown id (zero rows affected) — the caller is the bearer-authed poll
+// handler, so the device always exists; we don't surface "not found" here.
+func (s *Store) TouchLastSeen(deviceID string, now time.Time) error {
+	_, err := s.db.Exec(`UPDATE devices SET last_seen = ? WHERE id = ?`, now, deviceID)
+	return err
+}
+
 // DeleteDevice removes a device by id. Bookmarks and targets owned by the
 // device are wiped by the ON DELETE CASCADE on their device_id foreign keys.
 // Returns (true, nil) on success, (false, nil) if no row matched.

@@ -175,6 +175,40 @@ func TestTargets_DeleteForDevice(t *testing.T) {
 	}
 }
 
+func TestDevices_TouchLastSeen_RoundTrips(t *testing.T) {
+	s := newTestStore(t)
+
+	if err := s.InsertDevice(Device{
+		ID:              "WB-SEEN01",
+		DeviceTokenHash: "tok-seen",
+		CreatedAt:       time.Date(2026, 5, 10, 12, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("InsertDevice: %v", err)
+	}
+
+	// A freshly inserted device has never been seen: last_seen is the zero value.
+	got, err := s.GetDeviceByID("WB-SEEN01")
+	if err != nil {
+		t.Fatalf("GetDeviceByID: %v", err)
+	}
+	if !got.LastSeen.IsZero() {
+		t.Errorf("LastSeen before TouchLastSeen = %v, want zero", got.LastSeen)
+	}
+
+	seen := time.Date(2026, 6, 1, 9, 30, 0, 0, time.UTC)
+	if err := s.TouchLastSeen("WB-SEEN01", seen); err != nil {
+		t.Fatalf("TouchLastSeen: %v", err)
+	}
+
+	got, err = s.GetDeviceByID("WB-SEEN01")
+	if err != nil {
+		t.Fatalf("GetDeviceByID after touch: %v", err)
+	}
+	if !got.LastSeen.Equal(seen) {
+		t.Errorf("LastSeen = %v, want %v", got.LastSeen, seen)
+	}
+}
+
 func mustInsertDevice(t *testing.T, s *Store, id string) {
 	t.Helper()
 	if err := s.InsertDevice(Device{

@@ -75,7 +75,7 @@ func TestAcceptance_Slice2_PwaWakesViaBookmark(t *testing.T) {
 	q := queue.New()
 	limiter := ratelimit.New(ratelimit.ProductionConfig())
 	t.Cleanup(limiter.Close)
-	srv := httptest.NewServer(api.NewRouter(q, s, 5*time.Second, zerolog.Nop(), limiter, "http://localhost"))
+	srv := httptest.NewServer(api.NewRouter(q, s, 5*time.Second, zerolog.Nop(), limiter, "http://localhost", 2*time.Second))
 	t.Cleanup(srv.Close)
 
 	// ESP-side: long-poll in a goroutine. The queue's per-device buffer makes
@@ -112,8 +112,11 @@ func TestAcceptance_Slice2_PwaWakesViaBookmark(t *testing.T) {
 		t.Fatalf("POST wake: %v", err)
 	}
 	wakeResp.Body.Close()
-	if wakeResp.StatusCode != http.StatusAccepted {
-		t.Fatalf("wake status = %d, want 202", wakeResp.StatusCode)
+	// Ack-on-delivery (Slice 4): with a poller blocked in q.Wait the wake is
+	// delivered and answers 200; if the buffer caught it first it answers 202.
+	// Either proves the handoff — assert the union, not a single code.
+	if wakeResp.StatusCode != http.StatusOK && wakeResp.StatusCode != http.StatusAccepted {
+		t.Fatalf("wake status = %d, want 200 or 202", wakeResp.StatusCode)
 	}
 
 	select {
@@ -171,7 +174,7 @@ func TestAcceptance_Slice3_ProvisionToWake(t *testing.T) {
 	q := queue.New()
 	limiter := ratelimit.New(ratelimit.ProductionConfig())
 	t.Cleanup(limiter.Close)
-	srv := httptest.NewServer(api.NewRouter(q, s, 5*time.Second, zerolog.Nop(), limiter, "http://localhost"))
+	srv := httptest.NewServer(api.NewRouter(q, s, 5*time.Second, zerolog.Nop(), limiter, "http://localhost", 2*time.Second))
 	t.Cleanup(srv.Close)
 
 	// 1. Factory: provision a fresh unit. This is the only step that touches
@@ -323,8 +326,10 @@ func TestAcceptance_Slice3_ProvisionToWake(t *testing.T) {
 		t.Fatalf("POST wake: %v", err)
 	}
 	wakeResp.Body.Close()
-	if wakeResp.StatusCode != http.StatusAccepted {
-		t.Fatalf("wake status = %d, want 202", wakeResp.StatusCode)
+	// Ack-on-delivery (Slice 4): a poller is already long-polling, so the wake
+	// is delivered (200); a buffer catch is the 202 fallback. Accept the union.
+	if wakeResp.StatusCode != http.StatusOK && wakeResp.StatusCode != http.StatusAccepted {
+		t.Fatalf("wake status = %d, want 200 or 202", wakeResp.StatusCode)
 	}
 
 	// 7. The poll the paired device_token authenticated must surface the wake
@@ -349,5 +354,20 @@ func TestAcceptance_Slice3_ProvisionToWake(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("poll never returned")
+	}
+
+	// 8. Presence (Slice 4): the poll above stamped last_seen, so the dashboard
+	// status surface must now report the WakeBox as online.
+	statusResp, err := http.Get(srv.URL + "/d/" + bookmarkSecret + "/status")
+	if err != nil {
+		t.Fatalf("GET status: %v", err)
+	}
+	defer statusResp.Body.Close()
+	if statusResp.StatusCode != http.StatusOK {
+		t.Fatalf("status surface = %d, want 200", statusResp.StatusCode)
+	}
+	statusBody, _ := io.ReadAll(statusResp.Body)
+	if !strings.Contains(string(statusBody), "Online") {
+		t.Errorf("status surface should report Online after a poll; body=%q", statusBody)
 	}
 }

@@ -1,0 +1,25 @@
+{{define "setup_status"}}
+{{/* device_id (WB-…) and pair_token (base64url) are URL-safe, so interpolating
+     them into the hx-get query needs no extra escaping beyond html/template's
+     attribute escaping. When connected, the polling trigger is omitted so the
+     widget stops hitting /setup/status. */}}
+<div id="setup-status" class="setup-status"
+     {{if not .Connected}}hx-get="/setup/status?id={{.DeviceID}}&pair={{.PairToken}}"
+     hx-trigger="load, every 3s"
+     hx-swap="outerHTML"{{end}}>
+  {{if .Connected}}
+  <p class="callout callout--ok"><strong>✓ Your WakeBox is connected and ready</strong> — open the wake link you saved above to wake your PC.</p>
+  {{else}}
+  <p class="status-pill status-pill--waiting"><span class="spinner"></span>Waiting for your WakeBox to come online…</p>
+  <details class="status-help">
+    <summary>Not connecting?</summary>
+    <ul>
+      <li>Double-check the Wi-Fi password you entered.</li>
+      <li>WakeBox joins <strong>2.4 GHz</strong> networks only — not 5 GHz.</li>
+      <li>Make sure the device has power and its light is on.</li>
+      <li>If your router just restarted, give it a minute to finish booting.</li>
+    </ul>
+  </details>
+  {{end}}
+</div>
+{{end}}

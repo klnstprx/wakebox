@@ -112,6 +112,39 @@ func (s *Store) GetFactorySecret(deviceID string) (string, error) {
 	return secret.String, nil
 }
 
+// PresenceByPairToken returns a device's last_seen presence, gated on the
+// caller proving knowledge of the device's pair_token. lastSeen is the zero
+// value (and everSeen false) for a device that has never polled.
+//
+// Returns ErrNotFound when the device is unknown OR the pair-token hash doesn't
+// match — both collapse to one error so the unauthenticated /setup/status
+// endpoint can't be used to enumerate which device IDs exist (mirrors
+// ClaimDevice's anti-enumeration posture). The caller hashes the raw pair_token
+// with auth.HashToken before calling (store stays crypto-agnostic).
+func (s *Store) PresenceByPairToken(deviceID, pairTokenHash string) (lastSeen time.Time, everSeen bool, err error) {
+	var (
+		storedPairTokenHash sql.NullString
+		lastSeenCol         sql.NullTime
+	)
+	row := s.db.QueryRow(
+		`SELECT pair_token_hash, last_seen FROM devices WHERE id = ?`,
+		deviceID,
+	)
+	if err := row.Scan(&storedPairTokenHash, &lastSeenCol); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return time.Time{}, false, ErrNotFound
+		}
+		return time.Time{}, false, err
+	}
+	if !storedPairTokenHash.Valid || storedPairTokenHash.String != pairTokenHash {
+		return time.Time{}, false, ErrNotFound
+	}
+	if lastSeenCol.Valid {
+		return lastSeenCol.Time, true, nil
+	}
+	return time.Time{}, false, nil
+}
+
 // Pair commits a successful pair handshake. First-time pair: sets paired_at,
 // last_pair_ts, and the real device_token_hash (overwriting the sentinel).
 // Re-pair (paired_at already set): same updates plus claimed_at is cleared
@@ -153,22 +186,25 @@ func (s *Store) Pair(deviceID, newTokenHash string, ts int64, now time.Time) err
 		return ErrStaleTs
 	}
 
+	// last_seen is stamped in the same UPDATE as the pair commit so a freshly
+	// paired device reads "online" the instant it pairs — before its first poll
+	// has a chance to stamp it (the dashboard may load in that gap).
 	if pairedAt.Valid {
 		// Re-pair: implicit reset.
 		if _, err := tx.Exec(`DELETE FROM bookmarks WHERE device_id = ?`, deviceID); err != nil {
 			return fmt.Errorf("delete bookmarks: %w", err)
 		}
 		if _, err := tx.Exec(
-			`UPDATE devices SET device_token_hash = ?, paired_at = ?, last_pair_ts = ?, claimed_at = NULL WHERE id = ?`,
-			newTokenHash, now, ts, deviceID,
+			`UPDATE devices SET device_token_hash = ?, paired_at = ?, last_pair_ts = ?, last_seen = ?, claimed_at = NULL WHERE id = ?`,
+			newTokenHash, now, ts, now, deviceID,
 		); err != nil {
 			return fmt.Errorf("update devices (re-pair): %w", err)
 		}
 	} else {
 		// First pair.
 		if _, err := tx.Exec(
-			`UPDATE devices SET device_token_hash = ?, paired_at = ?, last_pair_ts = ? WHERE id = ?`,
-			newTokenHash, now, ts, deviceID,
+			`UPDATE devices SET device_token_hash = ?, paired_at = ?, last_pair_ts = ?, last_seen = ? WHERE id = ?`,
+			newTokenHash, now, ts, now, deviceID,
 		); err != nil {
 			return fmt.Errorf("update devices (first pair): %w", err)
 		}

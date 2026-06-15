@@ -119,7 +119,7 @@ func runServe(args []string) {
 	limiter := ratelimit.New(rlCfg)
 	defer limiter.Close()
 	baseURL := cmp.Or(os.Getenv("WAKEBOX_BASE_URL"), "http://localhost:8080")
-	handler := api.NewRouter(q, s, 25*time.Second, logger, limiter, baseURL)
+	handler := api.NewRouter(q, s, 25*time.Second, logger, limiter, baseURL, 2*time.Second)
 	logger.Info().
 		Stringer("addr", ln.Addr()).
 		Bool("tls", useTLS).

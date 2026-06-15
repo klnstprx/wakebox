@@ -30,7 +30,14 @@ type pollResponse struct {
 //go:embed security.txt
 var securityTxt []byte
 
-func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter, baseURL string) http.Handler {
+func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter, baseURL string, wakeDeliveryWait time.Duration) http.Handler {
+	// A device is "online" if its last_seen is fresher than this window. A
+	// device parked in a long-poll stamps last_seen at the start of each poll,
+	// so the window must comfortably exceed a full poll cycle: 2*pollTimeout
+	// (the gap between two consecutive poll starts in the worst case) plus a
+	// 10s margin for the device's reconnect/round-trip.
+	onlineWindow := 2*pollTimeout + 10*time.Second
+
 	r := chi.NewRouter()
 	r.Use(redactingLogger(logger))
 	r.Use(middleware.Recoverer)
@@ -44,22 +51,75 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger
 		r.Use(pwaHeaders)
 		r.Get("/setup", setupHandler(logger))
 		r.Post("/setup/claim", setupClaimHandler(s, limiter, logger, baseURL))
+		r.Get("/setup/status", setupStatusHandler(s, limiter, logger, onlineWindow))
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBearer(s))
-		r.Get("/v1/poll", pollHandler(q, pollTimeout, logger))
+		r.Get("/v1/poll", pollHandler(q, s, pollTimeout, logger))
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBookmark(s, logger, onUnknownBookmark(limiter)))
 		r.Use(pwaHeaders)
-		r.Get("/d/{secret}", dashboardHandler(s, logger))
+		r.Get("/d/{secret}", dashboardHandler(s, logger, onlineWindow))
+		r.Get("/d/{secret}/status", deviceStatusHandler(s, logger, onlineWindow))
 		r.Get("/d/{secret}/app.webmanifest", bookmarkManifestHandler(logger))
-		r.Post("/d/{secret}/wake/{id}", pwaWakeHandler(q, s, limiter))
+		r.Post("/d/{secret}/wake/{id}", pwaWakeHandler(q, s, limiter, wakeDeliveryWait))
 		r.Post("/d/{secret}/targets", addTargetHandler(s, logger))
 		r.Delete("/d/{secret}/targets/{id}", deleteTargetHandler(s))
 	})
 	r.Mount("/static/", ui.StaticHandler())
 	return r
+}
+
+// devicePresence classifies a device's last_seen against the online window into
+// the UI's three-state Presence model. A zero last_seen means the device has
+// never polled (never-seen / first-run), distinct from seen-but-stale (offline).
+func devicePresence(lastSeen time.Time, everSeen bool, now time.Time, onlineWindow time.Duration) ui.Presence {
+	if !everSeen || lastSeen.IsZero() {
+		return ui.PresenceNeverSeen
+	}
+	if now.Sub(lastSeen) < onlineWindow {
+		return ui.PresenceOnline
+	}
+	return ui.PresenceOffline
+}
+
+// humanizeSince renders d as a coarse, user-facing "ago" magnitude (no JS clock
+// needed). Sub-minute durations round up to "less than a minute".
+func humanizeSince(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "less than a minute"
+	case d < time.Hour:
+		n := int(d / time.Minute)
+		return plural(n, "minute")
+	case d < 24*time.Hour:
+		n := int(d / time.Hour)
+		return plural(n, "hour")
+	default:
+		n := int(d / (24 * time.Hour))
+		return plural(n, "day")
+	}
+}
+
+func plural(n int, unit string) string {
+	s := strconv.Itoa(n) + " " + unit
+	if n != 1 {
+		s += "s"
+	}
+	return s
+}
+
+// deviceStatusView builds the dashboard presence pill view-model for a device.
+func deviceStatusView(secret string, p lastSeenResult, onlineWindow time.Duration, now time.Time) ui.DeviceStatus {
+	v := ui.DeviceStatus{
+		Secret:   secret,
+		Presence: devicePresence(p.lastSeen, p.everSeen, now, onlineWindow),
+	}
+	if v.Presence == ui.PresenceOffline {
+		v.LastSeenAgo = humanizeSince(now.Sub(p.lastSeen))
+	}
+	return v
 }
 
 // onUnknownBookmark is the notFound callback passed to auth.WithBookmark. It
@@ -219,9 +279,10 @@ func pwaHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func dashboardHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
+func dashboardHandler(s *store.Store, logger zerolog.Logger, onlineWindow time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		targets, err := s.ListTargetsByDevice(auth.DeviceID(r.Context()))
+		deviceID := auth.DeviceID(r.Context())
+		targets, err := s.ListTargetsByDevice(deviceID)
 		if err != nil {
 			http.Error(w, "list targets", http.StatusInternalServerError)
 			return
@@ -232,10 +293,52 @@ func dashboardHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
 			rows[i] = ui.RowFromTarget(t, secret)
 		}
 
+		status := deviceStatusView(secret, lookupLastSeen(s, deviceID, logger), onlineWindow, time.Now())
+
 		var buf bytes.Buffer
-		if err := ui.RenderDashboard(&buf, ui.Dashboard{Secret: secret, Rows: rows}); err != nil {
+		if err := ui.RenderDashboard(&buf, ui.Dashboard{Secret: secret, Rows: rows, Status: status}); err != nil {
 			logger.Warn().Err(err).Msg("render dashboard")
 			http.Error(w, "render dashboard", http.StatusInternalServerError)
+			return
+		}
+		writeHTML(w, http.StatusOK, buf.Bytes())
+	}
+}
+
+// lastSeenResult bundles a device's presence inputs so the helper signature
+// stays small. everSeen is false when the device has never polled.
+type lastSeenResult struct {
+	lastSeen time.Time
+	everSeen bool
+}
+
+// lookupLastSeen reads the bookmark-authed device's last_seen. A lookup miss is
+// treated as "never seen" rather than a hard error: the device id came from a
+// validated bookmark, so a miss is a transient DB hiccup we'd rather render as
+// the (safe) waiting state than a 500 over the whole dashboard.
+func lookupLastSeen(s *store.Store, deviceID string, logger zerolog.Logger) lastSeenResult {
+	dev, err := s.GetDeviceByID(deviceID)
+	if err != nil {
+		logger.Warn().Err(err).Msg("dashboard: lookup device presence")
+		return lastSeenResult{}
+	}
+	return lastSeenResult{lastSeen: dev.LastSeen, everSeen: !dev.LastSeen.IsZero()}
+}
+
+// deviceStatusHandler serves the dashboard presence pill on its own, for the
+// HTMX every-5s refresh. Bookmark-authed (device id from context), pwaHeaders
+// applied by the group — the bookmark secret never appears in the body, only
+// the same /d/{secret}/status poll URL the pill already self-refreshes.
+func deviceStatusHandler(s *store.Store, logger zerolog.Logger, onlineWindow time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		secret := chi.URLParam(r, "secret")
+		deviceID := auth.DeviceID(r.Context())
+		status := deviceStatusView(secret, lookupLastSeen(s, deviceID, logger), onlineWindow, time.Now())
+
+		var buf bytes.Buffer
+		if err := ui.RenderDeviceStatus(&buf, status); err != nil {
+			logger.Warn().Err(err).Msg("render device status")
+			http.Error(w, "render device status", http.StatusInternalServerError)
 			return
 		}
 		writeHTML(w, http.StatusOK, buf.Bytes())
@@ -326,7 +429,7 @@ func deleteTargetHandler(s *store.Store) http.HandlerFunc {
 	}
 }
 
-func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter) http.HandlerFunc {
+func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter, wakeDeliveryWait time.Duration) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Bookmark debounce first (shorter window catches double-taps
 		// before they consume the per-device budget).
@@ -355,17 +458,39 @@ func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter) 
 			return
 		}
 
-		if !q.Push(t.DeviceID, queue.Command{Target: t.MAC}) {
+		ack, queued := q.PushWithAck(t.DeviceID, queue.Command{Target: t.MAC})
+		if !queued {
 			http.Error(w, "queue full", http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(http.StatusAccepted)
+
+		// Honest feedback: wait briefly for a connected device to dequeue the
+		// command. Delivered → 200; nobody picked it up in time → 202 (queued,
+		// box probably offline). The buffered queue holds the command either
+		// way, so a 202 still wakes the PC once the device reconnects.
+		timer := time.NewTimer(wakeDeliveryWait)
+		defer timer.Stop()
+		select {
+		case <-ack:
+			w.WriteHeader(http.StatusOK)
+		case <-timer.C:
+			w.WriteHeader(http.StatusAccepted)
+		case <-r.Context().Done():
+			return
+		}
 	}
 }
 
-func pollHandler(q *queue.Queue, pollTimeout time.Duration, logger zerolog.Logger) http.HandlerFunc {
+func pollHandler(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		deviceID := auth.DeviceID(r.Context())
+
+		// Stamp presence at the start of the poll, before blocking in q.Wait, so
+		// a device parked in a long-poll still reads as recently-seen. Best
+		// effort: a stamp hiccup must not fail an otherwise-working poll.
+		if err := s.TouchLastSeen(deviceID, time.Now().UTC()); err != nil {
+			logger.Warn().Err(err).Msg("poll: touch last_seen")
+		}
 
 		ctx, cancel := context.WithTimeout(r.Context(), pollTimeout)
 		defer cancel()

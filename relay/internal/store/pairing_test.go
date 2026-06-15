@@ -246,6 +246,82 @@ func TestPairing_Pair_Slice2DeviceRejected(t *testing.T) {
 	}
 }
 
+func TestPairing_Pair_StampsLastSeen(t *testing.T) {
+	s := newTestStore(t)
+	mustProvision(t, s, "WB-PAIRSEEN", "fs-seen", "pth-seen")
+
+	now := time.Date(2026, 5, 20, 12, 0, 0, 0, time.UTC)
+	if err := s.Pair("WB-PAIRSEEN", "tok-seen", 1000, now); err != nil {
+		t.Fatalf("Pair: %v", err)
+	}
+
+	// A freshly paired device must read "seen" the instant it pairs, so the
+	// dashboard reads online before the device's first poll lands.
+	got, err := s.GetDeviceByID("WB-PAIRSEEN")
+	if err != nil {
+		t.Fatalf("GetDeviceByID: %v", err)
+	}
+	if !got.LastSeen.Equal(now) {
+		t.Errorf("LastSeen after first Pair = %v, want %v", got.LastSeen, now)
+	}
+
+	// Re-pair must also re-stamp last_seen with the re-pair instant.
+	later := now.Add(time.Hour)
+	if err := s.Pair("WB-PAIRSEEN", "tok-seen-2", 2000, later); err != nil {
+		t.Fatalf("Pair (re-pair): %v", err)
+	}
+	got, err = s.GetDeviceByID("WB-PAIRSEEN")
+	if err != nil {
+		t.Fatalf("GetDeviceByID after re-pair: %v", err)
+	}
+	if !got.LastSeen.Equal(later) {
+		t.Errorf("LastSeen after re-pair = %v, want %v", got.LastSeen, later)
+	}
+}
+
+func TestPairing_PresenceByPairToken(t *testing.T) {
+	s := newTestStore(t)
+	mustProvision(t, s, "WB-PRES01", "fs-p1", "pth-pres1")
+
+	// Never seen: a valid pair token resolves, but everSeen is false.
+	lastSeen, everSeen, err := s.PresenceByPairToken("WB-PRES01", "pth-pres1")
+	if err != nil {
+		t.Fatalf("PresenceByPairToken (never seen): %v", err)
+	}
+	if everSeen {
+		t.Errorf("everSeen = true, want false before any poll")
+	}
+	if !lastSeen.IsZero() {
+		t.Errorf("lastSeen = %v, want zero before any poll", lastSeen)
+	}
+
+	// After a touch: everSeen true, timestamp round-trips.
+	seen := time.Date(2026, 6, 1, 9, 30, 0, 0, time.UTC)
+	if err := s.TouchLastSeen("WB-PRES01", seen); err != nil {
+		t.Fatalf("TouchLastSeen: %v", err)
+	}
+	lastSeen, everSeen, err = s.PresenceByPairToken("WB-PRES01", "pth-pres1")
+	if err != nil {
+		t.Fatalf("PresenceByPairToken (after touch): %v", err)
+	}
+	if !everSeen {
+		t.Errorf("everSeen = false, want true after TouchLastSeen")
+	}
+	if !lastSeen.Equal(seen) {
+		t.Errorf("lastSeen = %v, want %v", lastSeen, seen)
+	}
+
+	// Wrong pair token: ErrNotFound (collapsed with unknown-device).
+	if _, _, err := s.PresenceByPairToken("WB-PRES01", "pth-WRONG"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("PresenceByPairToken (wrong token) err = %v, want ErrNotFound", err)
+	}
+
+	// Unknown device: also ErrNotFound, same shape (anti-enumeration).
+	if _, _, err := s.PresenceByPairToken("WB-NOPE", "anything"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("PresenceByPairToken (unknown device) err = %v, want ErrNotFound", err)
+	}
+}
+
 func mustProvision(t *testing.T, s *Store, id, factorySecret, pairTokenHash string) {
 	t.Helper()
 	if err := s.InsertProvisionedDevice(ProvisionedDevice{

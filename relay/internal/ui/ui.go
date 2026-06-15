@@ -30,8 +30,8 @@ var staticFS embed.FS
 // is overridden differently by each page. A single ParseFS would last-write-wins
 // the "content" define and silently break whichever page was parsed first.
 var (
-	dashboardTpl = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/dashboard.html", "templates/target_row.html"))
-	setupTpl     = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/setup.html"))
+	dashboardTpl = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/dashboard.html", "templates/target_row.html", "templates/device_status.html"))
+	setupTpl     = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/setup.html", "templates/setup_status.html"))
 	landingTpl   = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/landing.html"))
 )
 
@@ -90,10 +90,48 @@ func RowFromTarget(t store.Target, secret string) Row {
 type Dashboard struct {
 	Secret string
 	Rows   []Row
+	Status DeviceStatus
 }
+
+// Presence is the three-way device-liveness state shown on the dashboard pill
+// and the setup connection-check widget. The two surfaces compute it the same
+// way (last_seen freshness against a window); only the chrome differs.
+type Presence int
+
+const (
+	// PresenceNeverSeen: the device has never polled (last_seen is the zero
+	// value). Distinct from offline — it's the first-run "waiting to connect"
+	// state, which shows a spinner and troubleshooting help.
+	PresenceNeverSeen Presence = iota
+	// PresenceOnline: last_seen is within the freshness window.
+	PresenceOnline
+	// PresenceOffline: seen before, but last_seen is now stale.
+	PresenceOffline
+)
+
+// DeviceStatus is the view-model for the dashboard presence pill and the
+// /d/{secret}/status HTMX-refresh partial. Secret is the bookmark secret (used
+// to build the poll URL); LastSeenAgo is a pre-formatted human duration shown
+// only in the offline state.
+type DeviceStatus struct {
+	Secret      string
+	Presence    Presence
+	LastSeenAgo string
+}
+
+func (s DeviceStatus) Online() bool    { return s.Presence == PresenceOnline }
+func (s DeviceStatus) Offline() bool   { return s.Presence == PresenceOffline }
+func (s DeviceStatus) NeverSeen() bool { return s.Presence == PresenceNeverSeen }
 
 func RenderDashboard(w io.Writer, d Dashboard) error {
 	return dashboardTpl.ExecuteTemplate(w, "base", d)
+}
+
+// RenderDeviceStatus writes just the presence-pill partial — the dashboard's
+// initial render embeds it, and /d/{secret}/status returns it on its own for
+// the HTMX every-5s refresh.
+func RenderDeviceStatus(w io.Writer, s DeviceStatus) error {
+	return dashboardTpl.ExecuteTemplate(w, "device_status", s)
 }
 
 func RenderTargetRow(w io.Writer, r Row) error {
@@ -112,11 +150,38 @@ type Setup struct {
 // is the open AP name the device broadcasts ("WakeBox-XXXXXXXX"), so the user
 // can read it from the page without flipping the device over. MailtoHref is a
 // pre-built "mailto:" link (no JS) that lets the user email the wake URL to
-// themselves as a backup.
+// themselves as a backup. DeviceID/PairToken target the step-3 live
+// connection-check widget at /setup/status — deliberately NOT the bookmark
+// secret, which must never appear in the unauthenticated setup status URL.
 type SetupSuccess struct {
 	BookmarkURL string
 	APSSID      string
 	MailtoHref  template.URL
+	DeviceID    string
+	PairToken   string
+}
+
+// StatusWidget projects the success view-model onto the step-3 connection-check
+// widget's view-model (id+pair, not-yet-connected) so the setup_result_success
+// template can embed the live /setup/status poller inline.
+func (s SetupSuccess) StatusWidget() SetupStatus {
+	return SetupStatus{DeviceID: s.DeviceID, PairToken: s.PairToken, Connected: false}
+}
+
+// SetupStatus is the view-model for the unauthenticated /setup/status
+// connection-check widget. DeviceID/PairToken rebuild the poll URL; Connected
+// drives the spinner-vs-checkmark branch. Only id+pair are known here, so the
+// connected partial just tells the user to open their saved wake link.
+type SetupStatus struct {
+	DeviceID  string
+	PairToken string
+	Connected bool
+}
+
+// RenderSetupStatus writes the /setup/status partial. When Connected it omits
+// the polling trigger so the widget stops refreshing.
+func RenderSetupStatus(w io.Writer, s SetupStatus) error {
+	return setupTpl.ExecuteTemplate(w, "setup_status", s)
 }
 
 // Landing is the view-model for the public "/" page. It carries no per-user

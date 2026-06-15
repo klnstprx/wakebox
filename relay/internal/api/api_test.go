@@ -44,11 +44,16 @@ type fixture struct {
 type fixtureOpt func(*fixtureConfig)
 
 type fixtureConfig struct {
-	rlCfg ratelimit.Config
+	rlCfg            ratelimit.Config
+	wakeDeliveryWait time.Duration
 }
 
 func withRateLimit(cfg ratelimit.Config) fixtureOpt {
 	return func(fc *fixtureConfig) { fc.rlCfg = cfg }
+}
+
+func withWakeDeliveryWait(d time.Duration) fixtureOpt {
+	return func(fc *fixtureConfig) { fc.wakeDeliveryWait = d }
 }
 
 // permissiveRateLimit is the default for tests that don't care about
@@ -79,7 +84,7 @@ func newFixture(t *testing.T, opts ...fixtureOpt) *fixture {
 		t.Fatalf("InsertBookmark: %v", err)
 	}
 
-	fc := &fixtureConfig{rlCfg: permissiveRateLimit()}
+	fc := &fixtureConfig{rlCfg: permissiveRateLimit(), wakeDeliveryWait: 30 * time.Millisecond}
 	for _, opt := range opts {
 		opt(fc)
 	}
@@ -90,7 +95,7 @@ func newFixture(t *testing.T, opts ...fixtureOpt) *fixture {
 	logger := zerolog.New(logBuf)
 	q := queue.New()
 	return &fixture{
-		router: api.NewRouter(q, s, 50*time.Millisecond, logger, limiter, "http://localhost:8080"),
+		router: api.NewRouter(q, s, 50*time.Millisecond, logger, limiter, "http://localhost:8080", fc.wakeDeliveryWait),
 		queue:  q,
 		store:  s,
 		logBuf: logBuf,

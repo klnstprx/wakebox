@@ -57,7 +57,8 @@
       <li>A setup page should open automatically. If it doesn’t, visit <strong>http://192.168.4.1/</strong> in your browser.</li>
       <li>Enter your home Wi-Fi name and password (2.4 GHz only), then tap Save.</li>
     </ol>
-    <div class="callout">When the device’s light settles into a slow heartbeat, it’s connected. Open your saved wake link to start waking your PC.</div>
+    <p class="step-hint">When the device’s light settles into a slow heartbeat it’s online — and you’ll see it confirmed live below.</p>
+    {{template "setup_status" .StatusWidget}}
   </div>
 </div>
 {{end}}

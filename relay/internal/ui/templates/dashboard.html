@@ -1,5 +1,10 @@
 {{define "manifest"}}<link rel="manifest" href="/d/{{.Secret}}/app.webmanifest">{{end}}
 {{define "content"}}
+<section class="card device-status-card">
+  <h2>WakeBox</h2>
+  {{template "device_status" .Status}}
+</section>
+
 <section class="card targets">
   <h2>Your PCs</h2>
   <ul id="targets">{{range .Rows}}{{template "target_row" .}}{{end}}</ul>
