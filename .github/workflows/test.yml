@@ -5,7 +5,45 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio==6.1.18
+      - name: Build firmware with portable debug paths
+        run: |
+          export PLATFORMIO_BUILD_FLAGS="-fdebug-prefix-map=$PWD=/wakebox -fdebug-prefix-map=$HOME/.platformio=/platformio -ffile-prefix-map=$PWD=/wakebox -ffile-prefix-map=$HOME/.platformio=/platformio"
+          if ! pio run --project-dir firmware --environment esp32dev --verbose > "$RUNNER_TEMP/firmware-build.log" 2>&1; then
+            cat "$RUNNER_TEMP/firmware-build.log"
+            exit 1
+          fi
+      - name: Package firmware relinking materials
+        run: |
+          python3 firmware/scripts/package_relinking_kit.py --verbose-log "$RUNNER_TEMP/firmware-build.log" --output firmware/dist/wakebox-0.4.3-relinking-kit.tar.gz
+      - name: Verify firmware checksums and relinking
+        run: |
+          (cd firmware/dist && sha256sum --check --quiet SHA256SUMS)
+          mkdir -p "$RUNNER_TEMP/firmware-relink"
+          tar -xzf firmware/dist/wakebox-0.4.3-relinking-kit.tar.gz -C "$RUNNER_TEMP/firmware-relink"
+          export PATH="$HOME/.platformio/packages/toolchain-xtensa-esp32/bin:$PATH"
+          cd "$RUNNER_TEMP/firmware-relink/wakebox-relinking-kit"
+          sha256sum --check --quiet SHA256SUMS
+          ./relink.sh
+          cmp build/firmware.elf relinked/firmware.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wakebox-esp32dev-0.4.3
+          path: firmware/dist/
+          retention-days: 30
+          if-no-files-found: error
+
   test:
     runs-on: ubuntu-latest
     defaults:
@@ -21,14 +59,15 @@ jobs:
           cache-dependency-path: relay/go.sum
 
       - run: go vet ./...
-      - run: make test
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
       - run: go build ./...
 
   build:
     # Only build the deployable artifact for green pushes to main — PR runs
     # don't need a binary upload (they already proved `go build ./...` works
     # in the test job).
-    needs: test
+    needs: [test, firmware]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     defaults:
@@ -42,16 +81,33 @@ jobs:
           go-version-file: relay/go.mod
           cache-dependency-path: relay/go.sum
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: wakebox-esp32dev-0.4.3
+          path: relay/internal/ui/static/firmware
+
       - name: Cross-compile production binary
         env:
           CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: amd64
-        run: go build -ldflags='-s -w' -o relay-linux-amd64 ./cmd/relay
+        run: go build -trimpath -ldflags='-s -w' -o relay-linux-amd64 ./cmd/relay
+
+      - name: Package relay and dependency notices
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          go run github.com/google/go-licenses/v2@v2.0.1 save ./cmd/relay --ignore wakebox/relay --save_path dist/licenses
+          go run github.com/google/go-licenses/v2@v2.0.1 report ./cmd/relay --ignore wakebox/relay > dist/licenses.csv
+          python3 scripts/package_release.py --version 0.4.3 --binary relay-linux-amd64 --licenses dist/licenses --license-report dist/licenses.csv --go-license "$(go env GOROOT)/LICENSE" --output-dir dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: relay-linux-amd64
-          path: relay/relay-linux-amd64
+          path: |
+            relay/dist/wakebox-0.4.3-linux-amd64.tar.gz
+            relay/dist/SHA256SUMS
           retention-days: 30
           if-no-files-found: error

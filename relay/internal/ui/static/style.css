@@ -29,6 +29,23 @@
   --maxw: 560px;
 }
 
+.setup { max-width: 760px; }
+.setup-stage { display:grid; grid-template-columns:2.25rem 1fr; gap:1rem; padding:1.3rem 0; border-top:1px solid var(--border); }
+.setup-stage h2 { margin-top:0; }
+.setup-number { display:grid; place-items:center; width:2.25rem; height:2.25rem; border-radius:50%; color:var(--accent-contrast); background:var(--accent); font-weight:700; }
+.setup-actions { display:flex; gap:.75rem; flex-wrap:wrap; }
+.setup-note { color:var(--text-dim); font-size:.9rem; }
+.setup-result:empty { display:none; }
+.setup-result { margin-top:1rem; }
+.setup-message { margin:.75rem 0; }
+.setup-message--success { color:#16803d; font-weight:650; }
+.setup-message--error { color:#c03636; font-weight:650; }
+.setup-copy { display:grid; grid-template-columns:1fr auto; gap:.5rem; align-items:center; margin:.75rem 0; }
+.setup-copy strong { grid-column:1 / -1; }
+.setup-copy code { overflow-wrap:anywhere; padding:.65rem; border-radius:8px; background:var(--bg); }
+.recovery-confirm { margin-top:1rem; padding:1rem; border:1px solid var(--border); border-radius:10px; }
+.recovery-confirm .btn { margin-top:.75rem; }
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0b1220;

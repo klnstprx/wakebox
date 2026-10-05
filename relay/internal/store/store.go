@@ -12,7 +12,9 @@ import (
 var ErrNotFound = errors.New("not found")
 
 type Store struct {
-	db *sql.DB
+	db            *sql.DB
+	targetLimit   int
+	bookmarkLimit int
 }
 
 func New(dsn string) (*Store, error) {
@@ -32,7 +34,16 @@ func New(dsn string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, targetLimit: 32, bookmarkLimit: 8}, nil
+}
+
+func (s *Store) SetResourceLimits(targets, bookmarks int) {
+	if targets > 0 {
+		s.targetLimit = targets
+	}
+	if bookmarks > 0 {
+		s.bookmarkLimit = bookmarks
+	}
 }
 
 func withPragmas(dsn string) string {
@@ -55,27 +66,39 @@ func (s *Store) Ping() error  { return s.db.Ping() }
 func (s *Store) Close() error { return s.db.Close() }
 
 type Device struct {
-	ID              string
-	DeviceTokenHash string
-	Label           string
-	CreatedAt       time.Time
-	LastSeen        time.Time
+	ID                 string
+	DeviceTokenHash    string
+	CredentialVersion  int
+	RecoverySecretHash string
+	Label              string
+	CreatedAt          time.Time
+	LastSeen           time.Time
 }
 
 func (s *Store) InsertDevice(d Device) error {
+	if d.CredentialVersion == 0 {
+		d.CredentialVersion = CredentialVersionSelfService
+	}
 	_, err := s.db.Exec(
-		`INSERT INTO devices (id, device_token_hash, label, created_at) VALUES (?, ?, ?, ?)`,
-		d.ID, d.DeviceTokenHash, d.Label, d.CreatedAt,
+		`INSERT INTO devices (id, device_token_hash, credential_version, recovery_secret_hash, label, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		d.ID, d.DeviceTokenHash, d.CredentialVersion, nullableString(d.RecoverySecretHash), d.Label, d.CreatedAt,
 	)
 	return err
 }
 
+func nullableString(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
+}
+
 func (s *Store) GetDeviceByID(id string) (Device, error) {
-	return s.getDevice(`SELECT id, device_token_hash, label, created_at, last_seen FROM devices WHERE id = ?`, id)
+	return s.getDevice(`SELECT id, device_token_hash, credential_version, recovery_secret_hash, label, created_at, last_seen FROM devices WHERE id = ?`, id)
 }
 
 func (s *Store) GetDeviceByTokenHash(tokenHash string) (Device, error) {
-	return s.getDevice(`SELECT id, device_token_hash, label, created_at, last_seen FROM devices WHERE device_token_hash = ?`, tokenHash)
+	return s.getDevice(`SELECT id, device_token_hash, credential_version, recovery_secret_hash, label, created_at, last_seen FROM devices WHERE device_token_hash = ? AND credential_version = ?`, tokenHash, CredentialVersionSelfService)
 }
 
 // TouchLastSeen stamps devices.last_seen for deviceID. Callers use it on every
@@ -108,7 +131,8 @@ func (s *Store) getDevice(query string, args ...any) (Device, error) {
 		label    sql.NullString
 		lastSeen sql.NullTime
 	)
-	err := s.db.QueryRow(query, args...).Scan(&d.ID, &d.DeviceTokenHash, &label, &d.CreatedAt, &lastSeen)
+	var recovery sql.NullString
+	err := s.db.QueryRow(query, args...).Scan(&d.ID, &d.DeviceTokenHash, &d.CredentialVersion, &recovery, &label, &d.CreatedAt, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Device{}, ErrNotFound
 	}
@@ -116,6 +140,7 @@ func (s *Store) getDevice(query string, args ...any) (Device, error) {
 		return Device{}, err
 	}
 	d.Label = label.String
+	d.RecoverySecretHash = recovery.String
 	if lastSeen.Valid {
 		d.LastSeen = lastSeen.Time
 	}

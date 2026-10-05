@@ -1,0 +1,4 @@
+# Supplied by the firmware job before compiling the production relay.
+*.bin
+*.tar.gz
+SHA256SUMS

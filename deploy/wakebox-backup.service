@@ -1,0 +1,18 @@
+[Unit]
+Description=WakeBox relay SQLite backup
+After=wakebox-relay.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/sbin/wakebox-backup
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/wakebox
+ReadOnlyPaths=/var/lib/wakebox/wakebox.db
+
+[Install]
+WantedBy=multi-user.target

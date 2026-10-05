@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"wakebox/relay/internal/auth"
+	"wakebox/relay/internal/contact"
 	"wakebox/relay/internal/queue"
 	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/store"
@@ -30,7 +32,7 @@ type pollResponse struct {
 //go:embed security.txt
 var securityTxt []byte
 
-func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter, baseURL string, wakeDeliveryWait time.Duration) http.Handler {
+func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, limiter *ratelimit.Limiter, baseURL string, wakeDeliveryWait time.Duration, enrollmentConfigs ...EnrollmentConfig) http.Handler {
 	// A device is "online" if its last_seen is fresher than this window. A
 	// device parked in a long-poll stamps last_seen at the start of each poll,
 	// so the window must exceed one full poll cycle (else a healthy device
@@ -38,24 +40,43 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger
 	// margin while keeping offline detection reasonably snappy (~40s).
 	onlineWindow := pollTimeout + 15*time.Second
 
+	enrollmentCfg := enrollmentConfigFromEnv()
+	if len(enrollmentConfigs) > 0 {
+		enrollmentCfg = enrollmentConfigs[0]
+	}
+	enrollmentCfg = normalizeEnrollmentConfig(enrollmentCfg)
 	r := chi.NewRouter()
 	r.Use(redactingLogger(logger))
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeaders)
-	r.Get("/", landingHandler(logger))
+	r.Use(requestGuard(limiter))
+	r.Use(http.NewCrossOriginProtection().Handler)
+	mailSender, mailErr := contact.FromEnv()
+	var sender contact.Sender
+	if mailErr == nil && mailSender != nil {
+		sender = mailSender
+	}
+	if mailErr != nil {
+		logger.Warn().Msg("contact email configuration is invalid")
+	}
+	r.Get("/", landingHandler(logger, sender != nil))
+	r.Get("/security", securityPageHandler(logger))
+	r.Post("/contact", contactHandler(s, limiter, sender))
 	r.Get("/healthz", healthzHandler(s))
 	r.Get("/.well-known/security.txt", securityTxtHandler())
-	r.Post("/v1/devices/claim", claimHandler(s, limiter, logger, baseURL))
-	r.Post("/v1/devices/pair", pairHandler(s, limiter, logger))
+	r.Post("/v1/devices/claim", legacyReenrollmentHandler())
+	r.Post("/v1/devices/pair", legacyReenrollmentHandler())
+	r.Post("/v1/enrollments", createEnrollmentHandler(s, limiter, logger, enrollmentCfg))
+	r.Get("/v1/enrollments/{id}", getEnrollmentHandler(s, enrollmentCfg))
+	r.Post("/v1/enrollments/{id}/redeem", redeemEnrollmentHandler(s, logger, enrollmentCfg))
 	r.Group(func(r chi.Router) {
 		r.Use(pwaHeaders)
 		r.Get("/setup", setupHandler(logger))
-		r.Post("/setup/claim", setupClaimHandler(s, limiter, logger, baseURL))
-		r.Get("/setup/status", setupStatusHandler(s, limiter, logger, onlineWindow))
 	})
+	polls := newActivePolls()
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBearer(s))
-		r.Get("/v1/poll", pollHandler(q, s, pollTimeout, logger))
+		r.Get("/v1/poll", pollHandler(q, s, pollTimeout, logger, polls))
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(auth.WithBookmark(s, logger, onUnknownBookmark(limiter)))
@@ -254,15 +275,15 @@ func securityHeaders(next http.Handler) http.Handler {
 
 // landingHandler serves the public bare-domain signpost. No auth, no secret —
 // it's safe to cache briefly at the edge.
-func landingHandler(logger zerolog.Logger) http.HandlerFunc {
+func landingHandler(logger zerolog.Logger, contactReady bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var buf bytes.Buffer
-		if err := ui.RenderLanding(&buf, ui.Landing{}); err != nil {
+		if err := ui.RenderLanding(&buf, ui.Landing{ContactReady: contactReady, RequestSent: r.URL.Query().Get("request") == "sent"}); err != nil {
 			logger.Warn().Err(err).Msg("render landing")
 			http.Error(w, "render landing", http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=300")
+		w.Header().Set("Cache-Control", "no-store")
 		writeHTML(w, http.StatusOK, buf.Bytes())
 	}
 }
@@ -368,6 +389,10 @@ func bookmarkManifestHandler(logger zerolog.Logger) http.HandlerFunc {
 func addTargetHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
+			if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+				http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "invalid form", http.StatusBadRequest)
 			return
 		}
@@ -377,8 +402,12 @@ func addTargetHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
 			http.Error(w, "label and mac are required", http.StatusBadRequest)
 			return
 		}
+		if len(label) > 128 {
+			http.Error(w, "label must be at most 128 bytes", http.StatusBadRequest)
+			return
+		}
 		hw, err := net.ParseMAC(rawMAC)
-		if err != nil {
+		if err != nil || len(hw) != 6 || hw[0]&1 != 0 {
 			http.Error(w, "invalid mac", http.StatusBadRequest)
 			return
 		}
@@ -392,6 +421,10 @@ func addTargetHandler(s *store.Store, logger zerolog.Logger) http.HandlerFunc {
 		}
 		id, err := s.InsertTarget(t)
 		if err != nil {
+			if errors.Is(err, store.ErrCapacity) {
+				http.Error(w, "target limit reached", http.StatusConflict)
+				return
+			}
 			http.Error(w, "insert target", http.StatusInternalServerError)
 			return
 		}
@@ -493,9 +526,38 @@ func pwaWakeHandler(q *queue.Queue, s *store.Store, limiter *ratelimit.Limiter, 
 	}
 }
 
-func pollHandler(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger) http.HandlerFunc {
+type activePolls struct {
+	mu      sync.Mutex
+	devices map[string]bool
+}
+
+func newActivePolls() *activePolls { return &activePolls{devices: make(map[string]bool)} }
+
+func (p *activePolls) acquire(deviceID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.devices[deviceID] {
+		return false
+	}
+	p.devices[deviceID] = true
+	return true
+}
+
+func (p *activePolls) release(deviceID string) {
+	p.mu.Lock()
+	delete(p.devices, deviceID)
+	p.mu.Unlock()
+}
+
+func pollHandler(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger zerolog.Logger, polls *activePolls) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		deviceID := auth.DeviceID(r.Context())
+		if !polls.acquire(deviceID) {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "poll already active", http.StatusConflict)
+			return
+		}
+		defer polls.release(deviceID)
 
 		// Stamp presence at the start of the poll, before blocking in q.Wait, so
 		// a device parked in a long-poll still reads as recently-seen. Best

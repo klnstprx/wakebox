@@ -3,6 +3,7 @@
 /relay-*
 *.test
 *.out
+/dist/
 
 # Local SQLite databases
 *.db

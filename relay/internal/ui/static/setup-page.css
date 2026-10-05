@@ -1,0 +1,37 @@
+/* Setup uses the same fonts, tokens, buttons and navigation as the homepage. */
+.setup-page { max-width: 820px; padding-top: 3rem; padding-bottom: 4rem; }
+.setup-page .card { padding: clamp(1.1rem, 4vw, 2rem); }
+.setup-page h1 { font-size: clamp(1.8rem, 4vw, 2.5rem); }
+.setup-page h2 { font-size: 1.2rem; margin-bottom: .65rem; }
+.setup-page p { margin: .8rem 0; color: var(--text-dim); }
+.setup-page p a { color: var(--accent-2); text-decoration: underline; text-underline-offset: .2em; }
+.setup-stage { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 1rem; padding: 1.7rem 0; border-top: 1px solid var(--line); }
+.setup-stage:first-of-type { margin-top: 1.5rem; }
+.setup-number { display: grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--text-dim); font-family: var(--mono); font-size: .85rem; }
+.setup-actions { display: flex; gap: .75rem; flex-wrap: wrap; }
+.setup-note { font-size: .9rem; }
+.setup-page button:disabled { opacity: .5; cursor: not-allowed; }
+.setup-page .callout, .recovery-confirm { padding: 1rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel-2); }
+.setup-page .callout--warn { border-left: 3px solid var(--accent); }
+.setup-result:empty { display: none; }
+.setup-result { margin-top: 1rem; }
+.setup-page .setup-message--success { color: var(--green); }
+.setup-page .setup-message--error { color: var(--red); }
+.setup-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; margin: 1rem 0; }
+.setup-copy strong { grid-column: 1 / -1; }
+.setup-copy code { overflow-wrap: anywhere; padding: .7rem; border-radius: var(--r-sm); background: var(--ink); font-family: var(--mono); font-size: .85rem; }
+.recovery-confirm { margin-top: 1rem; }
+.recovery-confirm .btn { margin-top: .75rem; }
+.setup-page input { accent-color: var(--accent); }
+.setup-page input[type="text"], .contact-form input, .contact-form textarea { display: block; width: 100%; min-width: 0; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel); color: var(--text); padding: .75rem; font: inherit; }
+.contact-form { display: grid; gap: .8rem; }
+.contact-form textarea { resize: vertical; }
+.contact-form button { justify-self: start; }
+.contact-status { color: var(--green); margin-bottom: 1rem; }
+.setup-page [hidden] { display: none; }
+@media (max-width: 480px) {
+  .setup-page { padding-top: 1.5rem; }
+  .setup-stage { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .setup-copy { grid-template-columns: minmax(0, 1fr); }
+  .setup-copy button { justify-self: start; }
+}

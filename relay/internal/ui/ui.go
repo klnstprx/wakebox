@@ -31,8 +31,9 @@ var staticFS embed.FS
 // the "content" define and silently break whichever page was parsed first.
 var (
 	dashboardTpl = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/dashboard.html", "templates/target_row.html", "templates/device_status.html"))
-	setupTpl     = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/setup.html", "templates/setup_status.html"))
-	landingTpl   = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/landing.html"))
+	setupTpl     = template.Must(template.ParseFS(templatesFS, "templates/public_base.html", "templates/setup.html"))
+	landingTpl   = template.Must(template.ParseFS(templatesFS, "templates/public_base.html", "templates/landing.html"))
+	securityTpl  = template.Must(template.ParseFS(templatesFS, "templates/public_base.html", "templates/security.html"))
 )
 
 // staticSub is resolved at init time so a malformed embed surfaces at binary
@@ -138,77 +139,24 @@ func RenderTargetRow(w io.Writer, r Row) error {
 	return dashboardTpl.ExecuteTemplate(w, "target_row", r)
 }
 
-// Setup is the view-model for the /setup page. Both fields come from the QR
-// query params; either both are populated (post-scan flow) or both empty
-// (typed-URL fallback that just shows scan instructions).
-type Setup struct {
-	DeviceID  string
-	PairToken string
-}
-
-// SetupSuccess is the HTMX swap target for a successful /setup/claim. APSSID
-// is the open AP name the device broadcasts ("WakeBox-XXXXXXXX"), so the user
-// can read it from the page without flipping the device over. MailtoHref is a
-// pre-built "mailto:" link (no JS) that lets the user email the wake URL to
-// themselves as a backup. DeviceID/PairToken target the step-3 live
-// connection-check widget at /setup/status — deliberately NOT the bookmark
-// secret, which must never appear in the unauthenticated setup status URL.
-type SetupSuccess struct {
-	BookmarkURL string
-	APSSID      string
-	MailtoHref  template.URL
-	DeviceID    string
-	PairToken   string
-}
-
-// StatusWidget projects the success view-model onto the step-3 connection-check
-// widget's view-model (id+pair, not-yet-connected) so the setup_result_success
-// template can embed the live /setup/status poller inline.
-func (s SetupSuccess) StatusWidget() SetupStatus {
-	return SetupStatus{DeviceID: s.DeviceID, PairToken: s.PairToken, Connected: false}
-}
-
-// SetupStatus is the view-model for the unauthenticated /setup/status
-// connection-check widget. DeviceID/PairToken rebuild the poll URL; Connected
-// drives the spinner-vs-checkmark branch. Only id+pair are known here, so the
-// connected partial just tells the user to open their saved wake link.
-type SetupStatus struct {
-	DeviceID  string
-	PairToken string
-	Connected bool
-}
-
-// RenderSetupStatus writes the /setup/status partial. When Connected it omits
-// the polling trigger so the widget stops refreshing.
-func RenderSetupStatus(w io.Writer, s SetupStatus) error {
-	return setupTpl.ExecuteTemplate(w, "setup_status", s)
-}
+// Setup is the view-model for the browser installer.
+type Setup struct{}
 
 // Landing is the view-model for the public "/" page. It carries no per-user
 // state — it's a static signpost shown on the bare domain.
-type Landing struct{}
+type Landing struct{ ContactReady, RequestSent bool }
 
 // RenderLanding writes the bare-domain signpost page.
 func RenderLanding(w io.Writer, l Landing) error {
-	return landingTpl.ExecuteTemplate(w, "base", l)
-}
-
-// SetupError swaps in when /setup/claim fails. Message is a single
-// user-facing sentence; "Couldn't claim that device" wraps it as the header.
-type SetupError struct {
-	Message string
+	return landingTpl.ExecuteTemplate(w, "public", l)
 }
 
 func RenderSetup(w io.Writer, s Setup) error {
-	return setupTpl.ExecuteTemplate(w, "base", s)
+	return setupTpl.ExecuteTemplate(w, "public", s)
 }
 
-func RenderSetupSuccess(w io.Writer, s SetupSuccess) error {
-	return setupTpl.ExecuteTemplate(w, "setup_result_success", s)
-}
-
-func RenderSetupError(w io.Writer, e SetupError) error {
-	return setupTpl.ExecuteTemplate(w, "setup_result_error", e)
+func RenderSecurity(w io.Writer) error {
+	return securityTpl.ExecuteTemplate(w, "public", nil)
 }
 
 // StaticHandler serves files under /static/ from the embedded FS.

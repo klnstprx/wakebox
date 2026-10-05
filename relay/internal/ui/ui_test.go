@@ -117,54 +117,6 @@ func TestRenderDeviceStatus_States(t *testing.T) {
 	}
 }
 
-func TestRenderSetupStatus_States(t *testing.T) {
-	const (
-		devID = "WB-ABC123"
-		pair  = "pair-tok-xyz"
-	)
-
-	t.Run("waiting polls", func(t *testing.T) {
-		var buf bytes.Buffer
-		if err := ui.RenderSetupStatus(&buf, ui.SetupStatus{DeviceID: devID, PairToken: pair, Connected: false}); err != nil {
-			t.Fatalf("RenderSetupStatus: %v", err)
-		}
-		body := buf.String()
-		for _, want := range []string{
-			"spinner", "Not connecting?",
-			"/setup/status?id=" + devID,
-			"pair=" + pair,
-			`hx-trigger="load, every 3s"`,
-		} {
-			if !strings.Contains(body, want) {
-				t.Errorf("waiting partial missing %q\nbody=%s", want, body)
-			}
-		}
-		// Anti-leak: no bookmark secret path anywhere in the widget.
-		if strings.Contains(body, "/d/") {
-			t.Errorf("setup status must not embed a bookmark URL; body=%s", body)
-		}
-	})
-
-	t.Run("connected stops polling", func(t *testing.T) {
-		var buf bytes.Buffer
-		if err := ui.RenderSetupStatus(&buf, ui.SetupStatus{DeviceID: devID, PairToken: pair, Connected: true}); err != nil {
-			t.Fatalf("RenderSetupStatus: %v", err)
-		}
-		body := buf.String()
-		if !strings.Contains(body, "connected and ready") {
-			t.Errorf("connected partial missing the ready message; body=%s", body)
-		}
-		// The connected partial must NOT re-poll, or it would never stop.
-		if strings.Contains(body, "hx-trigger") || strings.Contains(body, "hx-get") {
-			t.Errorf("connected partial must omit the polling trigger; body=%s", body)
-		}
-		// Still no bookmark secret leaked.
-		if strings.Contains(body, "/d/") {
-			t.Errorf("connected partial must not embed a bookmark URL; body=%s", body)
-		}
-	})
-}
-
 func TestStaticHandler_ServesEmbeddedFile(t *testing.T) {
 	h := ui.StaticHandler()
 	req := httptest.NewRequest(http.MethodGet, "/static/style.css", nil)

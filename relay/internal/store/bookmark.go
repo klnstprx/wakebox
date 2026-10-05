@@ -15,11 +15,25 @@ type Bookmark struct {
 }
 
 func (s *Store) InsertBookmark(b Bookmark) error {
-	_, err := s.db.Exec(
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM bookmarks WHERE device_id = ?`, b.DeviceID).Scan(&count); err != nil {
+		return err
+	}
+	if count >= s.bookmarkLimit {
+		return ErrCapacity
+	}
+	if _, err = tx.Exec(
 		`INSERT INTO bookmarks (secret_hash, device_id, label, created_at) VALUES (?, ?, ?, ?)`,
 		b.SecretHash, b.DeviceID, b.Label, b.CreatedAt,
-	)
-	return err
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteBookmark removes a bookmark by its secret hash. Returns (true, nil)

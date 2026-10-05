@@ -2,13 +2,14 @@ module wakebox/relay
 
 go 1.26.3
 
+toolchain go1.26.8
+
 require (
-	github.com/go-chi/chi/v5 v5.2.5
+	github.com/go-chi/chi/v5 v5.3.0
 	github.com/mattn/go-isatty v0.0.22
 	github.com/rs/zerolog v1.35.1
 	golang.org/x/time v0.15.0
 	modernc.org/sqlite v1.50.0
-	rsc.io/qr v0.2.0
 )
 
 require (

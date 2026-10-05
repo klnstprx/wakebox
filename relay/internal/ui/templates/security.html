@@ -1,0 +1,18 @@
+{{define "content"}}
+<main id="main" class="setup-page wrap">
+  <section class="card setup">
+    <h1>Security</h1>
+    <h2>Report a problem</h2>
+    <p>Use the <a href="/#request-access">contact form</a> and start your message with “Security report”. It goes to the maintainer. You don't need an invite to report a problem.</p>
+    <p>Describe the affected feature and how to reproduce the issue using your own board or a local relay. Don't include dashboard links, setup codes, Wi-Fi passwords, or other people's data. Please report privately before publishing details.</p>
+    <h2>Protect your dashboard link</h2>
+    <p>Anyone with your private link can manage targets and request wakes. Treat it as a password. To replace lost or exposed access, hold BOOT for ten seconds and release it, then use <a href="/setup">Recover access</a>. Successful recovery preserves targets and invalidates all previous dashboard links.</p>
+    <p>Recovery needs the credentials stored on your board. A full flash erase removes them; you'll need to register again and recreate targets.</p>
+    <h2>What the service handles</h2>
+    <p>The relay stores device identifiers, credential hashes, target labels and MAC addresses, and device activity timestamps. Your Wi-Fi password stays on the board. Browser setup details are read locally over USB.</p>
+    <p>The contact form emails your address and message to the maintainer. It does not subscribe you to a mailing list. Submission IP addresses are stored temporarily for spam limits. The hosting, proxy, and email services also process requests or messages.</p>
+    <h2>Pilot limitations</h2>
+    <p>Registration is invite-only. Backups run daily on the relay server; off-site backups are not configured yet. Firmware updates require USB. Physical access to the board can expose its stored credentials: flash encryption and secure boot are not configured.</p>
+  </section>
+</main>
+{{end}}

@@ -92,7 +92,7 @@ func newFixture(t *testing.T, opts ...fixtureOpt) *fixture {
 	t.Cleanup(limiter.Close)
 
 	logBuf := &bytes.Buffer{}
-	logger := zerolog.New(logBuf)
+	logger := zerolog.New(zerolog.SyncWriter(logBuf))
 	q := queue.New()
 	return &fixture{
 		router: api.NewRouter(q, s, 50*time.Millisecond, logger, limiter, "http://localhost:8080", fc.wakeDeliveryWait),
@@ -644,7 +644,7 @@ func TestSecurityTxt_ServedAtWellKnown(t *testing.T) {
 	}
 
 	body := rec.Body.String()
-	if !strings.Contains(body, "mailto:security@wakebox.tech") {
+	if !strings.Contains(body, "Contact: https://wakebox.tech/security") {
 		t.Errorf("body missing Contact line; got:\n%s", body)
 	}
 

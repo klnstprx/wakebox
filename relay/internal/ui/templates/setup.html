@@ -1,68 +1,51 @@
 {{define "content"}}
-<section class="card">
-  {{if .DeviceID}}
-  <div class="setup-flow" id="setup-flow" data-active-step="1">
-    <ol class="stepper">
-      <li class="step is-active" data-step="1"><span class="step-dot">1</span><span class="step-name">Claim</span></li>
-      <li class="step" data-step="2"><span class="step-dot">2</span><span class="step-name">Save link</span></li>
-      <li class="step" data-step="3"><span class="step-dot">3</span><span class="step-name">Wi-Fi</span></li>
-    </ol>
-    <div class="step-panel" data-step="1">
-      <h2 class="step-title">Claim your WakeBox</h2>
-      <p class="step-hint">Device <strong>{{.DeviceID}}</strong>. Check this matches the label on the bottom of your unit, then claim it to get your wake link.</p>
-      <form hx-post="/setup/claim" hx-target="#setup-flow" hx-swap="outerHTML">
-        <input type="hidden" name="device_id" value="{{.DeviceID}}">
-        <input type="hidden" name="pair_token" value="{{.PairToken}}">
-        <button type="submit" class="btn btn-primary btn-block btn-lg">Claim this device</button>
-      </form>
-      <div id="setup-error"></div>
+<main id="main" class="setup-page wrap">
+<section class="card setup" data-setup-app>
+  <p><a href="/">← About WakeBox</a></p>
+  <h1>Set up your WakeBox</h1>
+  <p>New registrations need an invite. <a href="/#request-access">Request access</a> before flashing. Updates and recovery don't need a new invite.</p>
+  <label for="invite-code">Invite code (new registrations only)</label>
+  <input id="invite-code" data-invite-code type="text" maxlength="100" autocomplete="off" spellcheck="false">
+  <p class="callout">Before you start: use desktop Chrome or Edge, a USB data cable, and a classic ESP32 board. You'll need 2.4 GHz Wi-Fi and your target computer's MAC address, with Wake-on-LAN enabled. <a href="/#requirements">Check the requirements</a>.</p>
+  <p class="step-hint">Install over USB, then configure Wi-Fi in the board's local portal.</p>
+  <div class="setup-stage"><span class="setup-number">1</span><div>
+    <h2>Install firmware</h2>
+    <p>Connect a classic ESP32 development board by USB. A first install should erase the board; later installs preserve settings by default.</p>
+    <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.4.3">
+      <button slot="activate" type="button" class="btn btn-primary">Connect and install</button>
+      <span slot="unsupported">Use Chrome or Edge on a desktop computer with Web Serial.</span>
+    </esp-web-install-button>
+    <p class="setup-note">Close the install dialog before reading setup details.</p>
+    <p class="setup-note">Firmware 0.4.3: <a href="/static/firmware/wakebox-0.4.3-relinking-kit.tar.gz">source and relinking materials</a> · <a href="/static/firmware/SHA256SUMS">checksums</a>. The Arduino framework is LGPL-2.1-or-later; its license is included in the archive.</p>
+    <p class="setup-note">Installer: <a href="/static/ESP_WEB_TOOLS_DEPENDENCY_LICENSES.txt">licenses</a> · <a href="/static/esptool-v4.7.0-source.tar.gz">flasher stub source</a>.</p>
+  </div></div>
+  <div class="setup-stage"><span class="setup-number">2</span><div>
+    <h2>Read setup details</h2>
+    <p>This opens a new USB connection and asks the board for its current setup network. Serial output stays in this browser.</p>
+    <button type="button" class="btn btn-primary" data-read-setup>Read setup details</button>
+    <div class="setup-result" data-serial-result aria-live="polite"></div>
+  </div></div>
+  <div class="setup-stage"><span class="setup-number">3</span><div>
+    <h2>Register or recover access</h2>
+    <p>Registration creates a new private dashboard. Recovery preserves targets and Wi-Fi credentials, and revokes every previous dashboard link and polling token.</p>
+    <div class="setup-actions">
+      <button type="button" class="btn btn-primary" data-enroll="register">Register this board</button>
+      <button type="button" class="btn btn-ghost" data-show-recovery>Recover access</button>
     </div>
-  </div>
-  {{else}}
-  <h2 class="step-title">Set up your WakeBox</h2>
-  <p class="step-hint">Scan the QR code on the bottom of your device to begin. Typing the URL by hand works too, as long as you include the device ID and pair token from the sticker.</p>
-  {{end}}
+    <div class="recovery-confirm" data-recovery-confirm hidden>
+      <label><input type="checkbox" data-revoke-confirm> I understand that all old dashboard links will stop working.</label>
+      <button type="button" class="btn btn-primary" data-enroll="recover" disabled>Create recovery code</button>
+    </div>
+    <div class="setup-result" data-enrollment-result aria-live="polite"></div>
+  </div></div>
+  <div class="setup-stage"><span class="setup-number">4</span><div>
+    <h2>Finish on the board</h2>
+    <p>Join the protected WakeBox Wi-Fi network shown above, open <strong>http://192.168.4.1/</strong>, enter home Wi-Fi details, and paste the full setup code starting with <strong>WB1.</strong> Use the code from step 3, not your invite code.</p>
+    <p class="callout callout--warn">Keep this tab open until you save the dashboard link. Closing it loses the owner secret and may require physical recovery.</p>
+  </div></div>
+  <noscript>This setup page requires JavaScript and Web Serial.</noscript>
 </section>
-{{end}}
-
-{{define "setup_result_success"}}
-<div class="setup-flow" id="setup-flow" data-active-step="2">
-  <ol class="stepper">
-    <li class="step is-done" data-step="1"><span class="step-dot">1</span><span class="step-name">Claim</span></li>
-    <li class="step is-active" data-step="2"><span class="step-dot">2</span><span class="step-name">Save link</span></li>
-    <li class="step" data-step="3"><span class="step-dot">3</span><span class="step-name">Wi-Fi</span></li>
-  </ol>
-  <div class="step-panel" data-step="2">
-    <h2 class="step-title">Save your wake link</h2>
-    <p class="step-hint">This link is how you’ll wake your PC from now on.</p>
-    <div class="link-card"><span class="wake-url">{{.BookmarkURL}}</span></div>
-    <div class="link-actions">
-      <button type="button" class="btn btn-primary" data-copy="{{.BookmarkURL}}">Copy link</button>
-      <a class="btn btn-ghost" href="{{.MailtoHref}}">Email it to me</a>
-    </div>
-    <div class="callout callout--warn">
-      <strong>This link is your only key.</strong> There is no password reset. Save it now — bookmark it, add it to your home screen, or email it to yourself.
-    </div>
-    <ul class="howto">
-      <li><strong>iPhone:</strong> tap Share, then <strong>Add to Home Screen</strong>.</li>
-      <li><strong>Android:</strong> tap the ⋮ menu, then <strong>Add to Home screen</strong> (or Install app).</li>
-    </ul>
-    <button type="button" class="btn btn-primary btn-block btn-lg" data-step-next>I’ve saved it →</button>
-  </div>
-  <div class="step-panel" data-step="3" hidden>
-    <h2 class="step-title">Connect your WakeBox to Wi-Fi</h2>
-    <p class="step-hint">Last step — give the device your home Wi-Fi so it can reach the internet.</p>
-    <ol class="steps-list">
-      <li>On this phone, open Wi-Fi settings and join the network <strong>{{.APSSID}}</strong>.</li>
-      <li>A setup page should open automatically. If it doesn’t, visit <strong>http://192.168.4.1/</strong> in your browser.</li>
-      <li>Enter your home Wi-Fi name and password (2.4 GHz only), then tap Save.</li>
-    </ol>
-    <p class="step-hint">When the device’s light settles into a slow heartbeat it’s online — and you’ll see it confirmed live below.</p>
-    {{template "setup_status" .StatusWidget}}
-  </div>
-</div>
-{{end}}
-
-{{define "setup_result_error"}}
-<p class="callout callout--warn">{{.Message}}</p>
+</main>
+<script type="module" src="/static/esp-web-tools.js"></script>
+<script src="/static/setup.js?v=20260916-setup4" defer></script>
 {{end}}

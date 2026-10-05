@@ -1,5 +1,9 @@
 # Slice 2 — bookmark-URL auth, SQLite, HTMX PWA
 
+> **Historical plan.** The core bookmark/SQLite/dashboard implementation is now
+> present; the original status below was not maintained. New work follows
+> [the DIY roadmap](ROADMAP.md); see [architecture](ARCHITECTURE.md) for current behavior.
+
 > **Status: not started.** Goal: replace `curl POST /v1/wake` with a real
 > PWA you'd actually use daily, while keeping the architecture moving toward
 > production. No email, no accounts.

@@ -1,0 +1,18 @@
+{
+  "name": "WakeBox",
+  "version": "0.4.3",
+  "new_install_prompt_erase": true,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "improv": false,
+      "parts": [
+        { "path": "wakebox-0.4.3-bootloader.bin", "offset": 4096 },
+        { "path": "wakebox-0.4.3-partitions.bin", "offset": 32768 },
+        { "path": "wakebox-0.4.3-boot-app0.bin", "offset": 57344 },
+        { "path": "wakebox-0.4.3-firmware.bin", "offset": 65536 }
+      ]
+    }
+  ]
+}

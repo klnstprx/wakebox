@@ -1,15 +1,82 @@
 {{define "content"}}
-<section class="card">
-  <h2 class="step-title">Wake your PC from anywhere</h2>
-  <p class="step-hint">WakeBox sends a wake signal to a computer on your home network so you can turn it on remotely — no account, no app store.</p>
-
-  <div class="callout">
-    <strong>Already set up?</strong> Open the wake link you saved (or added to your home screen) when you first claimed your device.
-  </div>
-
-  <ul class="howto">
-    <li><strong>New device?</strong> Scan the QR code on the bottom of your WakeBox to begin setup.</li>
-    <li><strong>Lost your wake link?</strong> Hold the reset button on the device for 10 seconds, then re-scan the QR code to get a new one.</li>
-  </ul>
-</section>
+  <main id="main">
+    <section class="hero">
+      <div class="hero__glow" aria-hidden="true"></div>
+      <div class="wrap hero__grid">
+        <div class="hero__copy">
+          <p class="eyebrow"><span class="led" aria-hidden="true"></span>ESP32 Wake-on-LAN</p>
+          <h1>Wake your home PC<br>from anywhere.</h1>
+          <p class="lede">WakeBox runs on an ESP32 connected to your home Wi-Fi. Open your dashboard to send a Wake-on-LAN packet to your PC or server.</p>
+          <a class="btn btn--primary" href="#request-access">Request access</a>
+          <p>Registration is invite-only. <a class="link-arrow" href="/setup">Already have a code? Set up your ESP32 →</a></p>
+          <p class="trust mono">Browser installation · No account required · USB updates</p>
+          <p class="muted">Already connected? Open the private dashboard link you saved during setup.</p>
+        </div>
+        <div class="hero__demo"><div class="wake-card">
+          <div class="wake-card__head"><span class="wake-card__id mono">home-server</span><span class="pill pill--online">Example dashboard</span></div>
+          <button class="wake-btn" type="button" data-wake-demo aria-label="Wake home-server (demo)">⏻ Wake home-server</button>
+          <ol class="wake-log mono">
+            <li><span class="wake-log__t">01</span><span class="wake-log__msg">You request a wake</span></li>
+            <li><span class="wake-log__t">02</span><span class="wake-log__msg">Relay passes it to your ESP32</span></li>
+            <li><span class="wake-log__t">03</span><span class="wake-log__msg wake-log__msg--ok">ESP32 sends the LAN wake signal</span></li>
+          </ol>
+          <p class="wake-card__foot mono">Illustration only. WakeBox does not confirm that the computer has booted.</p>
+        </div></div>
+      </div>
+    </section>
+    <section class="section" id="how"><div class="wrap">
+      <header class="section__head"><span class="kicker mono">01 / setup</span><h2>Setup</h2><p class="section__lede">Set up over USB, then leave the ESP32 powered on at home. No port forwarding is needed for the relay connection.</p></header>
+      <ol class="steps">
+        <li class="step"><span class="step__n mono">1</span><h3>Install in your browser</h3><p>Connect your ESP32 with a USB data cable. Open setup in desktop Chrome or Edge, install the firmware, then read the board's setup network and password.</p></li>
+        <li class="step"><span class="step__n mono">2</span><h3>Connect it to home</h3><p>Create a registration code, join the board's protected Wi-Fi, and enter your home Wi-Fi details and code in its local portal.</p></li>
+        <li class="step"><span class="step__n mono">3</span><h3>Save your private link</h3><p>Return to the original setup tab. Save your dashboard link, add your computer's MAC address, and test a wake from another network.</p></li>
+      </ol>
+    </div></section>
+    <section class="section section--alt" id="requirements"><div class="wrap">
+      <header class="section__head"><span class="kicker mono">02 / requirements</span><h2>Requirements</h2><p class="section__lede">WakeBox supplies the firmware and relay. You supply the hardware and enable Wake-on-LAN on your computer.</p></header>
+      <div class="cards-2">
+        <article class="card"><h3>For your ESP32</h3><ul class="ticklist"><li>A classic ESP32 development board matching the esp32dev build. Named board verification is still in progress; other ESP32 variants are not covered.</li><li>A USB data cable and desktop Chrome or Edge for setup.</li><li>2.4 GHz Wi-Fi and continuous USB power, including when your computer is off.</li></ul></article>
+        <article class="card"><h3>For your computer</h3><ul class="ticklist"><li>Wake-on-LAN support enabled in the BIOS and operating system.</li><li>The MAC address of the network interface used for waking.</li><li>The same LAN broadcast domain as the ESP32. Guest Wi-Fi or network isolation can block wake packets.</li></ul></article>
+      </div>
+      <p class="aside">Whether a computer wakes from sleep or shutdown depends on its hardware and settings. Test your target before relying on remote access.</p>
+    </div></section>
+    <section class="section" id="privacy"><div class="wrap two-col">
+      <div class="two-col__text"><span class="kicker mono">03 / access</span><h2>Dashboard access</h2><p>Save the private link you receive during setup. You use it to open your dashboard; there is no account or password.</p><p class="muted">Anyone with the link can wake computers and edit targets. Keep it private.</p></div>
+      <div class="card"><h3>Wi-Fi details stay on the board</h3><p>You enter home Wi-Fi credentials in the ESP32's local portal. The setup page reads hotspot details over USB without uploading serial output.</p><p>The relay stores your device, target names and MAC addresses, and hashed access credentials.</p></div>
+    </div></section>
+    <section class="section section--alt" id="funding"><div class="wrap">
+      <header class="section__head"><span class="kicker mono">04 / hosting</span><h2>Hosting</h2></header>
+      <div class="cards-2">
+        <article class="card"><h3>Free during the pilot</h3><p>The hosted relay is free and invite-only during the pilot. Payments are not enabled.</p><p>Capacity is limited. Pricing may change after the pilot.</p><a class="link-arrow" href="#request-access">Request access →</a></article>
+        <article class="card"><h3>Self-hosting</h3><p>You can run your own relay. It needs a public HTTPS address and a certificate trusted by the firmware. The self-hosting instructions still need end-to-end testing.</p></article>
+      </div>
+    </div></section>
+    <section class="section" id="request-access"><div class="wrap faq-wrap">
+      <header class="section__head"><h2>Request access</h2><p class="section__lede">Tell me which ESP32 you have and what you want to wake. I'll reply by email. Submitting this form doesn't reserve a place.</p></header>
+      {{if .RequestSent}}<p class="contact-status" role="status">Your request was sent. You can close this page.</p>{{end}}
+      {{if .ContactReady}}
+      <form class="contact-form" action="/contact" method="post">
+        <label for="contact-email">Your email</label>
+        <input id="contact-email" name="email" type="email" maxlength="254" autocomplete="email" required>
+        <label for="contact-message">Board and intended use</label>
+        <textarea id="contact-message" name="message" rows="5" maxlength="2000" required></textarea>
+        <div class="hp" aria-hidden="true"><label>Company<input name="company" tabindex="-1" autocomplete="off"></label></div>
+        <p class="muted">This sends your email address and message to the maintainer. No mailing list. Submission IPs are stored temporarily to limit spam.</p>
+        <button class="btn btn--primary" type="submit">Send request</button>
+      </form>
+      {{else}}<p>Email requests are temporarily unavailable. Please check back later.</p>{{end}}
+    </div></section>
+    <section class="section" id="faq"><div class="wrap faq-wrap">
+      <header class="section__head"><span class="kicker mono">05 / questions</span><h2>Questions</h2></header>
+      <div class="faq">
+        <details><summary>Can I wake more than one computer?</summary><p>Yes. Add a label and MAC address for each compatible target on the same LAN. The hosted pilot currently allows up to 32 targets per board.</p></details>
+        <details><summary>Does it work when I'm away from home?</summary><p>The ESP32 keeps an outbound connection to the relay. Your dashboard sends a wake request through that connection, and the ESP32 broadcasts the wake signal on your LAN. Both your board and the relay need internet connectivity.</p></details>
+        <details><summary>What if I lose my dashboard link?</summary><p>Hold BOOT for ten seconds and release it. Connect the board over USB, open <a href="/setup">setup</a>, read setup details, and choose Recover access. Submit the recovery code in the board's portal. Recovery preserves targets and revokes every previous dashboard link.</p></details>
+        <details><summary>Can I change Wi-Fi without starting over?</summary><p>Yes. Hold BOOT for ten seconds and release it, then read setup details over USB. Choose Change Wi-Fi in the board's portal. Existing dashboard access and targets stay saved.</p></details>
+        <details><summary>Should I erase the board when updating?</summary><p>Choose erase for the first installation. Later USB updates should preserve settings. A full erase destroys recovery credentials, so you'll need to register again and recreate your targets.</p></details>
+        <details><summary>Does WakeBox tell me that my server is running?</summary><p>No. Online status describes the ESP32's connection. A wake request does not confirm that your computer received the signal or finished booting. Use your normal remote-access tools to check it.</p></details>
+      </div>
+    </div></section>
+  </main>
+  <script src="/static/landing-demo.js" defer></script>
 {{end}}

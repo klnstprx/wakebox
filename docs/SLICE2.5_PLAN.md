@@ -1,5 +1,10 @@
 # Slice 2.5 — production deployment of the relay
 
+> **Historical deployment record.** Infrastructure statements below describe
+> the deployment at the time and have not been reverified in the scope update.
+> [The DIY roadmap](ROADMAP.md) supersedes future release priorities and requires
+> backups and a restore drill before onboarding external pilot users.
+
 > **Status: shipped 2026-05-21**, except for E5 (deferred) and G8 (deferred).
 > Phases 0 / A / B / C / D / E1-E4 / E6 / F1 / G1-G7 complete. The relay
 > is live at `https://wakebox.tech`, an ESP32 in the author's home polls

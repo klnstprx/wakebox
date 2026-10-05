@@ -10,13 +10,14 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"wakebox/relay/internal/api"
+	"wakebox/relay/internal/auth"
 	"wakebox/relay/internal/cli"
-	"wakebox/relay/internal/qr"
 	"wakebox/relay/internal/queue"
 	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/server"
@@ -31,12 +32,32 @@ func main() {
 	switch sub {
 	case "serve":
 		runServe(args)
+	case "create-invite":
+		fs := flag.NewFlagSet("create-invite", flag.ExitOnError)
+		ttl := fs.Duration("ttl", 7*24*time.Hour, "invite validity (maximum 2160h)")
+		fs.Parse(args)
+		s := openStore()
+		defer s.Close()
+		code, err := cli.CreateInvite(s, *ttl)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(code)
+	case "revoke-invite":
+		// Keep codes out of shell history and process arguments.
+		var code string
+		if _, err := fmt.Fscan(os.Stdin, &code); err != nil {
+			log.Fatal(err)
+		}
+		s := openStore()
+		defer s.Close()
+		if err := s.RevokeInvite(auth.HashToken(code), time.Now().UTC()); err != nil {
+			log.Fatal(err)
+		}
 	case "create-device":
 		runCreateDevice(args)
 	case "create-bookmark":
 		runCreateBookmark(args)
-	case "provision-device":
-		runProvisionDevice(args)
 	case "delete-device":
 		runDeleteDevice(args)
 	case "delete-bookmark":
@@ -62,8 +83,9 @@ func splitArgs(args []string) (string, []string) {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: relay [subcommand] [flags]")
 	fmt.Fprintln(w, "subcommands:")
+	fmt.Fprintln(w, "  create-invite      print a single-use registration invite (-ttl 168h)")
+	fmt.Fprintln(w, "  revoke-invite      revoke an unused invite read from stdin")
 	fmt.Fprintln(w, "  serve              run the relay (HTTP, or HTTPS when -tls-cert/-tls-key are set)")
-	fmt.Fprintln(w, "  provision-device   issue per-unit factory secrets + QR URL for a new WakeBox (Slice 3+)")
 	fmt.Fprintln(w, "  create-device      issue a device with a raw device_token (testing / dev only)")
 	fmt.Fprintln(w, "  create-bookmark    issue a bookmark URL for an existing device (testing / dev only)")
 	fmt.Fprintln(w, "  delete-device      revoke a device (cascades to its bookmarks + targets)")
@@ -71,6 +93,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "env:")
 	fmt.Fprintln(w, "  WAKEBOX_DB             SQLite path (default 'wakebox.db')")
 	fmt.Fprintln(w, "  WAKEBOX_BASE_URL       base URL for bookmark links (default 'http://localhost:8080')")
+	fmt.Fprintln(w, "  WAKEBOX_ENROLLMENT_ENABLED=1  allow new self-service registrations (default disabled)")
 	fmt.Fprintln(w, "  WAKEBOX_TRUST_CF_IP=1  trust CF-Connecting-IP for client IP (set only when behind Cloudflare)")
 }
 
@@ -96,6 +119,8 @@ func runServe(args []string) {
 
 	s := openStore()
 	defer s.Close()
+	s.SetResourceLimits(envPositiveInt("WAKEBOX_MAX_TARGETS", 32), envPositiveInt("WAKEBOX_MAX_BOOKMARKS", 8))
+	go cleanupEnrollments(ctx, s, logger)
 
 	var (
 		ln  net.Listener
@@ -130,6 +155,29 @@ func runServe(args []string) {
 	logger.Info().Msg("relay stopped cleanly")
 }
 
+func cleanupEnrollments(ctx context.Context, s *store.Store, logger zerolog.Logger) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			if err := s.CleanupEnrollments(now.UTC()); err != nil {
+				logger.Warn().Err(err).Msg("cleanup enrollments")
+			}
+		}
+	}
+}
+
+func envPositiveInt(name string, fallback int) int {
+	n, err := strconv.Atoi(os.Getenv(name))
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
+}
+
 // newServerLogger builds the process-wide logger for server mode. ConsoleWriter
 // for an attached terminal (developer running ./relay serve), JSON otherwise
 // (systemd → journald, log shipper, anything that parses).
@@ -156,44 +204,6 @@ func runCreateDevice(args []string) {
 	fmt.Printf("device_id: %s\n", dev.DeviceID)
 	fmt.Printf("token:     %s\n", dev.Token)
 	fmt.Fprintln(os.Stderr, "(record the token now — it is not stored in plaintext and cannot be recovered)")
-}
-
-func runProvisionDevice(args []string) {
-	fs := flag.NewFlagSet("provision-device", flag.ExitOnError)
-	label := fs.String("label", "", "device label, e.g. 'Customer #42'")
-	baseURL := fs.String("base-url", cmp.Or(os.Getenv("WAKEBOX_BASE_URL"), "http://localhost:8080"), "URL prefix for the QR target (joined with /setup?id=...&pair=...)")
-	qrPath := fs.String("qr", "", "also write a printable QR label (SVG) for the setup URL to this path")
-	fs.Parse(args)
-
-	s := openStore()
-	defer s.Close()
-
-	p, err := cli.ProvisionDevice(s, *label)
-	if err != nil {
-		log.Fatalf("provision-device: %v", err)
-	}
-	fmt.Print(cli.FormatProvisioned(p, *baseURL))
-	fmt.Fprintln(os.Stderr, "(record the pair_token now — only its hash survives in the DB; factory_secret stays readable in the DB but only via direct SQL)")
-
-	// QR of the setup URL: a terminal preview for instant verification in the
-	// provisioning session, plus an optional SVG for the printed sticker. The
-	// code carries only the setup URL (device_id + pair_token) — never the
-	// factory_secret.
-	code, err := qr.Encode(cli.SetupURL(p, *baseURL))
-	if err != nil {
-		log.Fatalf("provision-device: render QR: %v", err)
-	}
-	if isatty.IsTerminal(os.Stderr.Fd()) {
-		fmt.Fprintf(os.Stderr, "\nScan to verify (same URL as above):\n%s\n", qr.Terminal(code, true))
-	}
-	if *qrPath != "" {
-		if err := os.WriteFile(*qrPath, qr.SVG(code), 0o644); err != nil {
-			log.Fatalf("provision-device: write QR label %q: %v", *qrPath, err)
-		}
-		fmt.Fprintf(os.Stderr, "wrote QR label → %s\n", *qrPath)
-	} else {
-		fmt.Fprintln(os.Stderr, "(pass --qr <file.svg> to also write a printable label for the sticker)")
-	}
 }
 
 func runCreateBookmark(args []string) {

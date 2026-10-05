@@ -31,6 +31,10 @@ const (
 // ProductionConfig; tests pass tighter windows so they don't sleep for
 // minutes.
 type Config struct {
+	RequestEvery time.Duration
+	RequestBurst int
+	// MaxBuckets bounds memory even when clients rotate source addresses.
+	MaxBuckets        int
 	BookmarkWakeEvery time.Duration
 	BookmarkWakeBurst int
 	UnauthIPEvery     time.Duration
@@ -55,6 +59,9 @@ type Config struct {
 // §Mitigations per surface.
 func ProductionConfig() Config {
 	return Config{
+		RequestEvery:      100 * time.Millisecond,
+		RequestBurst:      120,
+		MaxBuckets:        10000,
 		BookmarkWakeEvery: 5 * time.Second,
 		BookmarkWakeBurst: 1,
 		UnauthIPEvery:     6 * time.Second, // 10 req / min
@@ -134,6 +141,11 @@ func (l *Limiter) AllowUnauthIP(ip string) (bool, time.Duration) {
 	return l.allow(scopeUnauthIP+ip, l.cfg.UnauthIPEvery, l.cfg.UnauthIPBurst)
 }
 
+// AllowRequestIP runs before authentication and database access.
+func (l *Limiter) AllowRequestIP(ip string) (bool, time.Duration) {
+	return l.allow("request:"+ip, l.cfg.RequestEvery, l.cfg.RequestBurst)
+}
+
 // AllowDeviceWake caps total wake commands per device, bounding the damage
 // from a single leaked bookmark URL.
 func (l *Limiter) AllowDeviceWake(deviceID string) (bool, time.Duration) {
@@ -149,6 +161,10 @@ func (l *Limiter) allow(key string, every time.Duration, burst int) (bool, time.
 	l.mu.Lock()
 	e, ok := l.buckets[key]
 	if !ok {
+		if l.cfg.MaxBuckets > 0 && len(l.buckets) >= l.cfg.MaxBuckets {
+			l.mu.Unlock()
+			return false, time.Minute
+		}
 		e = &entry{lim: rate.NewLimiter(rate.Every(every), burst)}
 		l.buckets[key] = e
 	}
@@ -177,12 +193,15 @@ func (l *Limiter) allow(key string, every time.Duration, burst int) (bool, time.
 func (l *Limiter) ClientIP(r *http.Request) string {
 	if l.cfg.TrustCFConnectingIP {
 		if v := r.Header.Get(cfConnectingIPHeader); v != "" && net.ParseIP(v) != nil {
-			return v
+			return net.ParseIP(v).String()
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.String()
 	}
 	return host
 }

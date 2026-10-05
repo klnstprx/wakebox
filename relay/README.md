@@ -1,45 +1,36 @@
-# relay
+# Relay
 
-Go server for the WakeBox cloud control plane. Long-poll command delivery to
-devices, plus (eventually) auth, device pairing, and the HTMX web UI.
+Go relay, SQLite control plane, browser installer, and private-link dashboard.
 
-**Slice 1**: in-memory queue, two endpoints (`POST /v1/wake`, `GET /v1/poll`),
-hardcoded device ID, no auth, no DB. Just enough to prove the long-poll
-architecture.
+## Development
 
-## Stack
-
-- Go (1.26+) + chi router
-- In-memory `*queue.Queue` (per-device buffered channels, 16-deep)
-- Stdlib `log` (zerolog comes with Slice 2)
-
-## Layout
-
-```
-relay/
-├── cmd/relay/main.go           # entrypoint
-├── internal/
-│   ├── api/                    # chi handlers + acceptance test
-│   └── queue/                  # per-device command queue
-├── go.mod
-└── Makefile
+```sh
+make test
+make build
 ```
 
-## Run
+`/setup` serves the locally hosted ESP Web Tools 10.4.0 installer and Web Serial
+setup UI. The enrollment API uses hashed owner/setup credentials, 30-minute
+pending records, 24-hour idempotency receipts, transactional capacity checks,
+and credential-versioned device authentication.
 
-```fish
-make test         # all tests, including acceptance via httptest.NewServer
-make test-short   # skip acceptance
-make run          # boots on :8080
-make build        # produces ./relay binary
-```
+New registration is disabled by default. Set
+`WAKEBOX_ENROLLMENT_ENABLED=1` after taking a database backup. Configuration,
+migration, recovery, and command-line flashing are in
+[USAGE.md](../docs/USAGE.md); protocol details are in
+[ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 
-## Endpoints (Slice 1)
+The supported administrative CLI commands are `serve`, `create-device`,
+`create-bookmark`, `delete-device`, `delete-bookmark`, `create-invite`, and
+`revoke-invite`. Device creation remains for development; bookmark and invite
+commands are operator administration. Factory provisioning is no longer a
+supported command.
 
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| POST | `/v1/wake` | — | Body `{"target":"AA:BB:..."}`. Queues the command for the hardcoded device. Returns 202. |
-| GET | `/v1/poll` | — | Long-polls up to 25s. Returns 200 + `{"target":...}` on a wake, or 204 on timeout. |
+ESP Web Tools files are vendored from version 10.4.0 and accompanied by its
+license. The production workflow builds firmware first, then embeds that exact
+artifact into the relay binary.
 
-See [../docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for the full target
-design (auth, claim flow, OTA, etc. — not yet built).
+A source checkout contains the manifest, with firmware binaries supplied by the
+build. To use the local browser installer, build/package firmware and copy its
+release files into `internal/ui/static/firmware/` before compiling the relay.
+See [release instructions](../docs/RELEASE.md) for the complete package.

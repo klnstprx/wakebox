@@ -7,6 +7,7 @@
 #   - gh CLI, authenticated (`gh auth status` should show a login)
 #   - ssh alias `wakebox` configured in ~/.ssh/config
 #   - curl
+#   - python3
 #
 # Usage:
 #   deploy/deploy.sh                # latest green test run on main
@@ -31,15 +32,31 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 gh run download "$run_id" --name relay-linux-amd64 --dir "$tmp"
-binary="$tmp/relay-linux-amd64"
-if [[ ! -f "$binary" ]]; then
-    echo "artifact downloaded but relay-linux-amd64 not found in $tmp" >&2
-    exit 1
-fi
+binary="$tmp/relay"
+python3 - "$tmp" <<'PY'
+import hashlib
+import pathlib
+import shutil
+import sys
+import tarfile
 
-sha=$(sha256sum "$binary" | awk '{print $1}')
-size=$(stat -c '%s' "$binary")
-echo "==> binary: ${size} bytes, sha256=${sha:0:16}..."
+directory = pathlib.Path(sys.argv[1])
+archives = list(directory.glob("wakebox-*-linux-amd64.tar.gz"))
+if len(archives) != 1:
+    raise SystemExit("expected exactly one Linux amd64 release archive")
+archive = archives[0]
+checksums = dict(line.split("  ", 1)[::-1] for line in (directory / "SHA256SUMS").read_text().splitlines())
+if checksums.get(archive.name) != hashlib.sha256(archive.read_bytes()).hexdigest():
+    raise SystemExit("release archive checksum mismatch")
+with tarfile.open(archive) as bundle:
+    member = bundle.getmember(archive.name[:-7] + "/relay")
+    if not member.isfile():
+        raise SystemExit("release binary is not a regular file")
+    with bundle.extractfile(member) as source, (directory / "relay").open("wb") as destination:
+        shutil.copyfileobj(source, destination)
+(directory / "relay").chmod(0o755)
+print("==> verified release archive: " + archive.name)
+PY
 
 read -rp "deploy to wakebox.tech? [y/N] " yn
 [[ "$yn" =~ ^[Yy] ]] || { echo "aborted"; exit 1; }
@@ -49,6 +66,7 @@ scp "$binary" wakebox:/tmp/relay-new
 # Atomic install + restart, then verify the unit didn't crash on the new binary.
 ssh wakebox '
     set -euo pipefail
+    sudo systemctl start wakebox-backup.service
     sudo install -m 0755 -o root -g root /tmp/relay-new /usr/local/bin/relay
     rm /tmp/relay-new
     sudo systemctl restart wakebox-relay

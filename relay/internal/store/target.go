@@ -30,14 +30,33 @@ func (s *Store) GetTargetByIDForDevice(id int64, deviceID string) (Target, error
 }
 
 func (s *Store) InsertTarget(t Target) (int64, error) {
-	res, err := s.db.Exec(
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM targets WHERE device_id = ?`, t.DeviceID).Scan(&count); err != nil {
+		return 0, err
+	}
+	if count >= s.targetLimit {
+		return 0, ErrCapacity
+	}
+	res, err := tx.Exec(
 		`INSERT INTO targets (device_id, label, mac, created_at) VALUES (?, ?, ?, ?)`,
 		t.DeviceID, t.Label, t.MAC, t.CreatedAt,
 	)
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return id, nil
 }
 
 func (s *Store) ListTargetsByDevice(deviceID string) ([]Target, error) {

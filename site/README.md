@@ -1,12 +1,20 @@
 # site — WakeBox landing page
 
+**Scope update (2026-09-05):** the active product is bring-your-own ESP32
+firmware plus hosted relay access, with a cost-coverage goal and optional
+contributions initially. See [product decisions](../docs/DESIGN.md) and the
+[DIY roadmap](../docs/ROADMAP.md). The existing template and price setting
+below still describe the former €29 hardware product. Updating that copy,
+the batch waitlist, and lifetime promises is planned before inviting DIY users;
+this documentation update does not change the running site.
+
 A small, standalone Go HTTP server that serves the `wakebox.tech` marketing
 page and a launch waitlist. Deliberately **separate from the relay binary** —
 different concern, different release cadence, different blast radius — but built
 to run on the same VPS behind the same Cloudflare front.
 
-Single page, one CTA pair (join the waitlist · star on GitHub), Stage 0
-signal-check (see `../docs/DESIGN.md`). No analytics, no third-party requests,
+Single page, one CTA pair (join the waitlist · star on GitHub), built for the
+former hardware signal check. No analytics, no third-party requests,
 no external fonts; the strict CSP and the privacy pitch both depend on that.
 
 ## Layout

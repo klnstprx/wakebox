@@ -1,42 +1,54 @@
-# wol_esp32 — WakeBox
+# WakeBox
 
-A WoL-relay-on-a-stick: tiny ESP32-based device + cloud relay + PWA that lets
-you wake your PC from anywhere with one tap.
+Wake your computers from anywhere using your own ESP32 and a private web link.
 
-Slice 1 complete: end-to-end pipe (curl → Go relay → ESP32 long-poll → magic
-packet) is working on the local LAN. Being productized into a standalone
-device + cloud relay + PWA; see `docs/` for the target design.
+Bring your own ESP32. The hosted relay is free and invite-only during the
+pilot; payments and product accounts are not implemented. You can also run
+your own relay, although the fresh self-hosted setup still needs end-to-end testing.
 
-## Layout
+**Current status:** self-service relay enrollment, generic `esp32dev` firmware,
+the protected setup portal, browser flashing, USB setup-details retrieval, and
+access recovery are implemented. Automated relay tests and the firmware build
+pass. Browser setup/enrollment and an off-LAN Linux PC wake have been confirmed
+by the user; USB reconnect and Wi-Fi scanning were checked on development
+boards. Physical recovery, Wi-Fi changes, and two-board isolation still need
+verification before broader support claims or external onboarding.
+The hosted deployment includes invite gating and a rate-limited access-request
+form. Daily local backups and an isolated SQLite restore check pass; off-host
+backups remain pending.
 
-```
-.
-├── docs/        System-level architecture, security, design docs
-├── firmware/    ESP32 firmware (PlatformIO + Arduino C++)
-├── relay/       Go server + HTMX-served PWA
-├── site/        Standalone Go server for the wakebox.tech landing page + waitlist
-└── README.md
-```
+## Plan and documentation
 
-Each component has its own README with build/run instructions:
+- [Product decisions](docs/DESIGN.md) — scope, users, funding, and boundaries.
+- [DIY release roadmap](docs/ROADMAP.md) — ordered phases and completion criteria.
+- [Architecture](docs/ARCHITECTURE.md) — current behavior and planned transition.
+- [Security](docs/SECURITY.md) — current protections and enrollment requirements.
+- [Usage and deployment](docs/USAGE.md) — browser setup and operator reference.
+- [Public release](docs/RELEASE.md) — release artifacts, verification, and publication steps.
 
-- [firmware/README.md](firmware/README.md) — flashing the ESP32
-- [relay/README.md](relay/README.md) — running the relay locally
-- [site/README.md](site/README.md) — running the landing page locally
+The older `docs/SLICE*_PLAN.md` files preserve implementation history.
+Use the roadmap for new work; historical status labels are not current status.
 
-System-level docs:
+## Repository layout
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, data flows, schema
-- [docs/SECURITY.md](docs/SECURITY.md) — threat model, mitigations, compliance
-- [docs/DESIGN.md](docs/DESIGN.md) — product vision, personas, user journey
+| Directory | Purpose | Current state |
+|---|---|---|
+| [firmware](firmware/README.md) | PlatformIO / Arduino ESP32 firmware | Generic image, protected Wi-Fi portal, durable enrollment/recovery, HTTPS polling, WoL, LEDs, and BOOT setup |
+| [relay](relay/README.md) | Go + SQLite + HTMX dashboard | Browser installer, enrollment/recovery, private dashboards, multi-target wake, limits, and operator administration |
+| [site](site/README.md) | Former standalone landing page and waitlist | Inactive; the relay serves the current website |
+| `deploy/` | Service, deployment, firewall, backup scripts | Live relay and daily local backup timer deployed |
 
-## Status
+An always-powered ESP32 must share the target's LAN broadcast domain.
+The target needs WoL enabled. The dashboard reports ESP32 presence and relay
+handoff, not confirmed target power status.
 
-| Component | State |
-|---|---|
-| Firmware | Slice 1: HTTP long-poll to relay over LAN, Wi-Fi + WoL + LED state machine. No auth, no captive portal, no OTA — those are later slices. |
-| Relay | Slice 1: in-memory queue, `POST /v1/wake` + `GET /v1/poll`, hardcoded device ID. Go + chi, ~7 tests including acceptance. No DB, no auth, no email. |
-| PWA | Not started. Slice 2 — HTMX templates served by the relay. |
-| Site | Landing page + launch waitlist (Stage 0 signal-check). Standalone Go server, strict CSP, self-hosted fonts, no trackers. Behind a front proxy on the apex; CI/deploy not yet wired. |
+## Next milestone
 
-See `docs/ARCHITECTURE.md` "Open questions" section for outstanding decisions.
+Complete the physical verification matrix and publish verified CI artifacts,
+then finish hosted operations before onboarding a small invited pilot. Existing factory-provisioned
+development units must be reflashed and enrolled again; their old targets are
+not transferred automatically.
+
+WakeBox's own code is [MIT licensed](LICENSE). Bundled assets and dependencies
+retain their [own licenses](THIRD_PARTY_NOTICES.md); firmware distribution has
+[additional requirements](firmware/THIRD_PARTY_NOTICES.md).

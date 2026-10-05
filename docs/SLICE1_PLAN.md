@@ -1,5 +1,9 @@
 # Slice 1 — minimum viable wake
 
+> **Historical plan.** Preserved as implementation history. Status and future
+> promises below reflect this slice, not current product scope. New work follows
+> [the DIY roadmap](ROADMAP.md); see [architecture](ARCHITECTURE.md) for current behavior.
+
 > **Status: complete.** End-to-end verified — `curl POST /v1/wake` → relay
 > → ESP32 long-poll → magic packet → desktop wakes from suspend. Phase F4
 > manual checklist passed.

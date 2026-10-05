@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WakeBox relay SQLite backup. Intended for /etc/cron.daily on the VPS.
+# WakeBox relay SQLite backup. Intended to run from wakebox-backup.service.
 #
 # Environment:
 #   WAKEBOX_DB                     source SQLite path (default /var/lib/wakebox/wakebox.db)
@@ -14,11 +14,32 @@ set -euo pipefail
 : "${WAKEBOX_BACKUP_REMOTE:=}"
 : "${WAKEBOX_BACKUP_RETENTION_DAYS:=7}"
 
+if [[ ! "$WAKEBOX_BACKUP_RETENTION_DAYS" =~ ^[0-9]+$ ]]; then
+    echo "WAKEBOX_BACKUP_RETENTION_DAYS must be a non-negative integer" >&2
+    exit 2
+fi
+
+umask 077
+install -d -m 700 "$WAKEBOX_BACKUP_DIR"
+
+if [[ ! -r "$WAKEBOX_DB" ]]; then
+    echo "database is not readable: $WAKEBOX_DB" >&2
+    exit 1
+fi
+
 ts=$(date -u +%Y%m%dT%H%M%SZ)
-mkdir -p "$WAKEBOX_BACKUP_DIR"
 out="$WAKEBOX_BACKUP_DIR/wakebox-$ts.db.bak"
 
 sqlite3 "$WAKEBOX_DB" ".backup '$out'"
+
+# Validate the copied database before compressing it. This catches an
+# incomplete/corrupt backup while the source remains available for retry.
+if [[ "$(sqlite3 "$out" 'PRAGMA integrity_check;')" != "ok" ]]; then
+    rm -f "$out"
+    echo "backup integrity check failed" >&2
+    exit 1
+fi
+
 gzip -f "$out"
 out="$out.gz"
 

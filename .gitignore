@@ -11,6 +11,9 @@
 .python-version
 __pycache__/
 
+# Local deployment credentials
+/deploy/contact.env
+
 # Subdirectory-specific ignores live in their respective dirs:
 #   firmware/.gitignore  — PlatformIO artifacts, secrets.h
 #   relay/.gitignore     — Go binary, sqlite db, .env (when relay exists)

@@ -7,7 +7,7 @@
 #include <WiFiUdp.h>
 
 #include "led.h"
-#include "pair.h"
+#include "enrollment.h"
 #include "portal.h"
 #include "prefs.h"
 
@@ -60,27 +60,14 @@ static WakeOnLan WOL(udp);
 static String pollURL;
 static String authHeader;
 
-// device_id and factory_secret are burned at the factory via `pio run -e
-// factory`. A unit that boots without them was never provisioned and cannot
-// ever pair — there is nothing to retry, so we wedge here forever with the
-// Fatal LED pattern rather than spin pointlessly in the pairing loop.
-[[noreturn]] static void fatalUnprovisioned() {
-  setLedMode(LedMode::Fatal);
-  for (;;) {
-    Serial.println("[boot] FATAL: device_id/factory_secret missing — unit was not factory-flashed");
-    Serial.println("[boot] run `relay provision-device` and flash with the printed env … pio run -e factory command");
-    delay(5000);
-  }
-}
-
 static void resetButtonTask(void *) {
   pinMode(0, INPUT_PULLUP);  // GPIO0 = BOOT button
   uint32_t heldMs = 0;
   for (;;) {
     heldMs = (digitalRead(0) == LOW) ? heldMs + 100 : 0;
     if (heldMs >= 10000) {
-      Serial.println("[reset] BOOT held 10s — wiping wifi + device_token, keeping identity");
-      prefs::clearUserState();
+	  Serial.println("[setup] BOOT held 10s — setup requested; credentials preserved");
+	  prefs::requestSetup();
       setLedMode(LedMode::ApMode);
       // GPIO0 LOW during reset straps the chip into the ROM serial bootloader —
       // wait for release before restarting or the device hangs in download mode.
@@ -94,6 +81,20 @@ static void resetButtonTask(void *) {
 static void startResetButtonTask() {
   // Stack 4096: clearUserState() reaches into NVS, which is stack-hungry.
   xTaskCreatePinnedToCore(resetButtonTask, "reset_btn", 4096, nullptr, 1, nullptr, 0);
+}
+
+static void serialCommandTask(void *) {
+  // This is the only code path that consumes serial input. Keeping it in its
+  // own task means Web Serial remains responsive while a relay long-poll is
+  // pending, without the portal and main loop racing to read the same bytes.
+  for (;;) {
+    portal::handleSerial();
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+
+static void startSerialCommandTask() {
+  xTaskCreatePinnedToCore(serialCommandTask, "serial_cmd", 3072, nullptr, 1, nullptr, 0);
 }
 
 // WiFiClientSecure validates the server cert's notBefore/notAfter against
@@ -134,12 +135,6 @@ static void connectWifiOrFailover() {
   unsigned long lastDot = 0;
   while (WiFi.status() != WL_CONNECTED) {
     if (millis() - start > 30000) {
-      // Power-outage rationale: the ESP32 cold-boots in ~2s but consumer
-      // routers take 1–3 min to come back. If the stored creds have worked
-      // before, a 30s timeout almost always means the router is still booting
-      // — clearing them on every blip would strand the device in setup mode
-      // after every power cut. So: proven creds → retry forever; creds that
-      // have NEVER worked → assume a bad password and fall back to the portal.
       if (prefs::wifiOk()) {
         Serial.println("\n[wifi] join failed after 30s — creds previously worked, retrying (router may still be booting)");
         ESP.restart();
@@ -148,6 +143,7 @@ static void connectWifiOrFailover() {
       setLedMode(LedMode::CredsBad);
       delay(3000);
       prefs::clearWifi();
+	  prefs::requestSetup();
       ESP.restart();
     }
     if (millis() - lastDot > 500) {
@@ -210,14 +206,15 @@ void setup() {
   prefs::begin();
   startLedTask();
   startResetButtonTask();  // active in EVERY mode, incl. portal + fatal
+  startSerialCommandTask();
 
-  if (prefs::deviceId().isEmpty() || prefs::factorySecret().isEmpty()) {
-    fatalUnprovisioned();  // [[noreturn]]
-  }
-
+  if (prefs::setupRequested()) portal::run();
   if (prefs::wifiSsid().isEmpty()) {
-    setLedMode(LedMode::ApMode);
-    portal::run(portal::apSsid(prefs::deviceId()));  // [[noreturn]]
+    if (prefs::enrolled() || prefs::hasPendingEnrollment() || !prefs::setupSeen()) portal::run();
+    Serial.println("[setup] setup window expired; hold BOOT for 10 seconds to reopen it");
+    setLedMode(LedMode::Idle);
+    portal::setWaiting();
+    for (;;) delay(1000);
   }
 
   // Connecting (set inside connectWifiOrFailover) is held through NTP +
@@ -230,12 +227,22 @@ void setup() {
     delay(30000);
   }
 
-  // Set the CA before the first TLS use — which is now pairing, not the poll.
+  // The milestone supports relay certificates chaining to ISRG Root X1.
   secureClient.setCACert(ROOT_CA_PEM);
 
-  if (prefs::deviceToken().isEmpty()) {
-    pair::ensurePaired(secureClient, prefs::relayUrl(), prefs::deviceId(),
-                       prefs::factorySecret());
+  if (prefs::hasPendingEnrollment()) {
+    uint32_t backoffMs = 1000;
+    for (;;) {
+      int status = enrollment::redeemPending(secureClient);
+      if (status == 200 && prefs::enrolled()) break;
+      if (status == 401 || status == 409 || status == 410) {
+        Serial.printf("[enrollment] cannot safely finish (http %d); physical recovery required\n", status);
+        prefs::requestSetup();
+        portal::run();
+      }
+      Serial.printf("[enrollment] transient http %d; retrying in %lu ms\n", status, (unsigned long)backoffMs);
+      delay(backoffMs); backoffMs = min(backoffMs * 2, (uint32_t)300000);
+    }
   }
 
   pollURL = prefs::relayUrl() + "/v1/poll";

@@ -1,5 +1,10 @@
 # Slice 3 — pairing & provisioning
 
+> **Historical plan.** Operator provisioning, pairing, claim, and captive-portal
+> code are now present; the original status below was not maintained. Factory
+> shipment assumptions are superseded by [the DIY roadmap](ROADMAP.md).
+> See [architecture](ARCHITECTURE.md) for current behavior and the planned transition.
+
 > **Status: not started.** Goal: deliver the QR-scan provisioning flow from
 > `ARCHITECTURE.md §Provisioning` and `SECURITY.md §Provisioning` end-to-end,
 > so a stranger can be handed a sealed WakeBox, scan the sticker, type their
