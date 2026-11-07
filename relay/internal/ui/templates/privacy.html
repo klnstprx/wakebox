@@ -1,0 +1,46 @@
+{{define "content"}}{{$site := site}}
+<main id="main" class="setup-page wrap">
+  <section class="card setup prose">
+    <h1>Privacy</h1>
+    <p>This page explains what a WakeBox relay stores, why, and for how long. The first part describes the WakeBox software and is the same on every relay. The last part, <a href="#operator">Who runs this relay</a>, is written by the person running this relay.</p>
+
+    <h2>What the relay stores</h2>
+    <ul>
+      <li><strong>Your board:</strong> a random device ID, hashed credentials, an optional label, when it was registered, and when it last contacted the relay.</li>
+      <li><strong>Computers you add:</strong> the label you choose and the computer's MAC address. The relay needs the MAC address to tell your board which computer to wake.</li>
+      <li><strong>Dashboard links and invites:</strong> stored only as hashes, with creation and last-use times. The relay cannot recover a lost link.</li>
+    </ul>
+    <p>There are no accounts, names, email addresses or passwords. Your Wi-Fi name and password stay on the board. The setup page reads details from the board over USB in your browser and does not upload them.</p>
+
+    <h2>Cookies and tracking</h2>
+    <p>The relay sets no cookies and uses no analytics, advertising or third-party scripts. During setup, the page keeps its progress in your browser's session storage so a reload doesn't lose it; the browser discards it when you close the tab.</p>
+
+    <h2>IP addresses and logs</h2>
+    <ul>
+      <li>To limit abuse, the relay records the IP address of each registration attempt and contact-form submission and deletes it after one hour.</li>
+      <li>A registration keeps the IP address that started it until the registration expires, or for up to 24 hours after it completes.</li>
+      <li>The relay's own request log records the method, path, status and duration of each request. It does not record IP addresses, and secret parts of dashboard links are replaced with <code>&lt;redacted&gt;</code>.</li>
+    </ul>
+    <p>Rate limiting also keeps recent IP addresses in memory for a short time; they are never written to disk.</p>
+
+    <h2>Contact form</h2>
+    <p>The form sends your email address and message to the relay's operator by email. The relay doesn't keep a copy, and doesn't add you to any mailing list.</p>
+
+    <h2>How long data is kept, and how to delete it</h2>
+    <ul>
+      <li>Remove a computer from your dashboard at any time; its label and MAC address are deleted immediately.</li>
+      <li>Recovering access replaces every dashboard link; the old links stop working at once.</li>
+      <li>Your board's record stays until it is deleted. To delete it, or to ask what is stored about your board, use the <a href="/#request-access">contact form</a> and include the board ID shown at the bottom of your dashboard. Don't send your dashboard link.</li>
+      <li>Deleted data can remain in backups until those backups expire; see below.</li>
+    </ul>
+{{if $site.ContributeURL}}
+    <h2>Contributions</h2>
+    <p>Contributions are optional and never required to use the relay. They are handled by <a href="{{$site.ContributeURL}}" rel="noopener">{{$site.ContributeHost}}</a> on its own site, under its own privacy policy. This relay doesn't receive your payment details.</p>
+{{end}}
+    <h2 id="operator">Who runs this relay</h2>
+{{if $site.OperatorNotice}}{{$site.OperatorNotice}}{{else}}
+    <p>The operator of this relay hasn't published their details here. They are responsible for this relay's data, its hosting providers, server logs and backups. Contact them directly before relying on it.</p>
+{{end}}
+  </section>
+</main>
+{{end}}

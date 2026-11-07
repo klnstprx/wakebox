@@ -22,6 +22,7 @@ import (
 	"wakebox/relay/internal/ratelimit"
 	"wakebox/relay/internal/server"
 	"wakebox/relay/internal/store"
+	"wakebox/relay/internal/ui"
 
 	"github.com/mattn/go-isatty"
 	"github.com/rs/zerolog"
@@ -45,6 +46,10 @@ func main() {
 		fmt.Println(code)
 	case "revoke-invite":
 		// Keep codes out of shell history and process arguments.
+		if len(args) > 0 {
+			fmt.Fprintln(os.Stderr, "usage: relay revoke-invite < invite.txt  (reads the invite from stdin; prints nothing on success)")
+			os.Exit(2)
+		}
 		var code string
 		if _, err := fmt.Fscan(os.Stdin, &code); err != nil {
 			log.Fatal(err)
@@ -74,6 +79,9 @@ func main() {
 // splitArgs returns (subcommand, remaining args). Defaults to "serve" when the
 // first arg is missing or looks like a flag (e.g. `relay -addr=:9090`).
 func splitArgs(args []string) (string, []string) {
+	if len(args) > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help") {
+		return "help", args[1:]
+	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return "serve", args
 	}
@@ -95,6 +103,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "  WAKEBOX_BASE_URL       base URL for bookmark links (default 'http://localhost:8080')")
 	fmt.Fprintln(w, "  WAKEBOX_ENROLLMENT_ENABLED=1  allow new self-service registrations (default disabled)")
 	fmt.Fprintln(w, "  WAKEBOX_TRUST_CF_IP=1  trust CF-Connecting-IP for client IP (set only when behind Cloudflare)")
+	fmt.Fprintln(w, "  WAKEBOX_OPERATOR_NOTICE  HTML file with the operator's section of /privacy (trusted)")
+	fmt.Fprintln(w, "  WAKEBOX_CONTRIBUTE_URL   optional https link for voluntary contributions")
 }
 
 func runServe(args []string) {
@@ -105,6 +115,12 @@ func runServe(args []string) {
 	fs.Parse(args)
 
 	logger := newServerLogger()
+
+	site, err := ui.LoadSite(os.Getenv("WAKEBOX_CONTRIBUTE_URL"), os.Getenv("WAKEBOX_OPERATOR_NOTICE"))
+	if err != nil {
+		logger.Fatal().Err(err).Msg("operator settings")
+	}
+	ui.SetSite(site)
 
 	useTLS := *tlsCert != ""
 	if useTLS != (*tlsKey != "") {
@@ -119,13 +135,9 @@ func runServe(args []string) {
 
 	s := openStore()
 	defer s.Close()
-	s.SetResourceLimits(envPositiveInt("WAKEBOX_MAX_TARGETS", 32), envPositiveInt("WAKEBOX_MAX_BOOKMARKS", 8))
 	go cleanupEnrollments(ctx, s, logger)
 
-	var (
-		ln  net.Listener
-		err error
-	)
+	var ln net.Listener
 	if useTLS {
 		ln, err = server.ListenTLS(*addr, *tlsCert, *tlsKey)
 	} else {
@@ -278,5 +290,8 @@ func openStore() *store.Store {
 	if err != nil {
 		log.Fatalf("open store %q: %v", path, err)
 	}
+	// Applied here rather than only in serve: bookmarks beyond the owner link
+	// are only ever created by the create-bookmark subcommand.
+	s.SetResourceLimits(envPositiveInt("WAKEBOX_MAX_TARGETS", 32), envPositiveInt("WAKEBOX_MAX_BOOKMARKS", 8))
 	return s
 }

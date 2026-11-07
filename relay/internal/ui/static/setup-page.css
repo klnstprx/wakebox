@@ -35,3 +35,8 @@
   .setup-copy { grid-template-columns: minmax(0, 1fr); }
   .setup-copy button { justify-self: start; }
 }
+/* Prose lists on text pages (privacy notice): match paragraph styling. */
+.setup-page .prose ul { margin: .8rem 0; padding-left: 1.25rem; color: var(--text-dim); }
+.setup-page .prose li { list-style: disc; margin: .35rem 0; }
+.setup-page .prose li a { color: var(--accent-2); text-decoration: underline; text-underline-offset: .2em; }
+.setup-page .prose h3 { font-size: 1rem; margin: 1.4rem 0 .4rem; }
