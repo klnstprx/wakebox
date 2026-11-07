@@ -1,9 +1,0 @@
-# Build output
-/site
-/dist/
-
-# Local waitlist database (and WAL sidecars)
-*.db
-*.db-shm
-*.db-wal
-.env

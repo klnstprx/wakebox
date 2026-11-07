@@ -51,8 +51,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## Mona Sans
 
-`relay/internal/ui/static/fonts/mona-sans-wght.woff2` and its identical copy
-under `site/static/fonts/` are unmodified webfonts from
+`relay/internal/ui/static/fonts/mona-sans-wght.woff2` is an unmodified webfont from
 [Mona Sans](https://github.com/github/mona-sans), copyright © 2023 GitHub, with
 Reserved Font Name "Mona Sans". They are licensed under the SIL Open Font
 License, Version 1.1, reproduced below.
@@ -60,8 +59,7 @@ License, Version 1.1, reproduced below.
 ## IBM Plex Mono
 
 `relay/internal/ui/static/fonts/ibm-plex-mono-400.woff2`,
-`ibm-plex-mono-500.woff2`, and `ibm-plex-mono-600.woff2`, plus their identical
-copies under `site/static/fonts/`, are unmodified webfonts from
+and `ibm-plex-mono-600.woff2` are unmodified webfonts from
 [IBM Plex](https://github.com/IBM/plex), copyright © 2017 IBM Corp., with
 Reserved Font Name "Plex". They are licensed under the SIL Open Font License,
 Version 1.1, reproduced below.
