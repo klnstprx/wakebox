@@ -135,7 +135,7 @@ func TestClientIP(t *testing.T) {
 		{"header set and trusted", true, "10.0.0.1:55555", "9.9.9.9", "9.9.9.9"},
 		{"trusted but header empty: fall back", true, "10.0.0.1:55555", "", "10.0.0.1"},
 		{"malformed remoteAddr returned verbatim", false, "not-a-host-port", "", "not-a-host-port"},
-		{"ipv6 host:port", false, "[::1]:55555", "", "::1"},
+		{"ipv6 host:port keyed by /64", false, "[2001:db8::1]:55555", "", "2001:db8::/64"},
 	}
 
 	for _, tc := range tests {

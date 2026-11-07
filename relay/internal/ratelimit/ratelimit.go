@@ -12,6 +12,7 @@ package ratelimit
 import (
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -152,6 +153,26 @@ func (l *Limiter) AllowDeviceWake(deviceID string) (bool, time.Duration) {
 	return l.allow(scopeDeviceWake+deviceID, l.cfg.DeviceWakeEvery, l.cfg.DeviceWakeBurst)
 }
 
+// evictSample bounds the work done per eviction. Go map iteration starts at a
+// random position, so the first evictSample entries are a random sample and
+// the idlest of them approximates least-recently-used.
+const evictSample = 32
+
+func (l *Limiter) evictIdlestLocked() {
+	var victim string
+	var oldest time.Time
+	n := 0
+	for k, e := range l.buckets {
+		if n == 0 || e.lastUsed.Before(oldest) {
+			victim, oldest = k, e.lastUsed
+		}
+		if n++; n == evictSample {
+			break
+		}
+	}
+	delete(l.buckets, victim)
+}
+
 func (l *Limiter) allow(key string, every time.Duration, burst int) (bool, time.Duration) {
 	if every <= 0 || burst <= 0 {
 		return true, 0
@@ -162,8 +183,11 @@ func (l *Limiter) allow(key string, every time.Duration, burst int) (bool, time.
 	e, ok := l.buckets[key]
 	if !ok {
 		if l.cfg.MaxBuckets > 0 && len(l.buckets) >= l.cfg.MaxBuckets {
-			l.mu.Unlock()
-			return false, time.Minute
+			// Evict instead of refusing: refusing let anyone who cycled
+			// through MaxBuckets addresses lock every new visitor out until
+			// GC (hours). Evicting at worst hands a rotating attacker a fresh
+			// budget, which the global concurrency guard still bounds.
+			l.evictIdlestLocked()
 		}
 		e = &entry{lim: rate.NewLimiter(rate.Every(every), burst)}
 		l.buckets[key] = e
@@ -190,18 +214,32 @@ func (l *Limiter) allow(key string, every time.Duration, burst int) (bool, time.
 // portion of RemoteAddr is used. The IP-parse guard means an attacker who
 // reaches the origin directly can't synthesize unbounded bucket keys by
 // sending garbage in the header.
+//
+// IPv6 clients are keyed by their /64 network: one household or host usually
+// owns a whole /64, so per-address keys would let a single client rotate
+// through unlimited buckets.
 func (l *Limiter) ClientIP(r *http.Request) string {
 	if l.cfg.TrustCFConnectingIP {
-		if v := r.Header.Get(cfConnectingIPHeader); v != "" && net.ParseIP(v) != nil {
-			return net.ParseIP(v).String()
+		if v := r.Header.Get(cfConnectingIPHeader); v != "" {
+			if addr, err := netip.ParseAddr(v); err == nil {
+				return clientKey(addr)
+			}
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.String()
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return clientKey(addr)
 	}
 	return host
+}
+
+func clientKey(addr netip.Addr) string {
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
 }
