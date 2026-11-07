@@ -1,6 +1,7 @@
 # Setup, recovery, and deployment
 
-Updated: 2026-10-05.
+Updated: 2026-11-07. New users should start with [QUICKSTART.md](QUICKSTART.md);
+this page is the operator and recovery reference.
 
 ## Browser setup
 
@@ -108,6 +109,34 @@ WAKEBOX_ENROLLMENT_ENABLED=1 \
 | `WAKEBOX_ENROLLMENTS_PER_IP_HOUR` | 5 |
 | `WAKEBOX_MAX_TARGETS` | 32 |
 | `WAKEBOX_MAX_BOOKMARKS` | 8 |
+| `WAKEBOX_OPERATOR_NOTICE` | unset: `/privacy` says the operator hasn't published details |
+| `WAKEBOX_CONTRIBUTE_URL` | unset: no contribution link |
+
+`WAKEBOX_OPERATOR_NOTICE` names an HTML file with the operator's section of the
+privacy notice (who runs the relay, providers, log and backup retention); see
+[`deploy/privacy-operator.html`](../deploy/privacy-operator.html) for the hosted
+relay's version. The relay reads it at startup and refuses to start if it is
+missing. `WAKEBOX_CONTRIBUTE_URL` must be an `https` URL.
+
+### Capacity
+
+Measured on 2026-11-07 with simulated boards against a local relay: 250 boards
+long-polling used about 40 MB RSS, 17 threads and under 1% of one CPU core, far
+inside the systemd limits in `deploy/relay-resource-limits.conf`. Long-polls
+have their own concurrency pool (2048), separate from the 256 shared by
+dashboards, wakes and enrollment, so online boards can't starve other requests.
+The defaults above are the recommended pilot values; enable registration only
+while invites are outstanding.
+
+Beyond roughly 300 boards, check two things outside the relay first. Each
+long-poll holds two nginx connections, and Debian's default
+`worker_connections 768` per worker caps how many fit. The relay also logs every
+request, which reaches the unit's `LogRateLimitBurst=300` per 30 s at about 300
+boards; past that, journald drops request lines (service is unaffected).
+
+IPv6 clients are rate-limited per /64 network. When the limiter's table of
+recent clients is full, the least recently used entries are evicted rather than
+new clients being refused.
 
 Set `WAKEBOX_TRUST_CF_IP=1` only when a protected Cloudflare origin supplies
 `CF-Connecting-IP`. Disabling enrollment later blocks new `register`
