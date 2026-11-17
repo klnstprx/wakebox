@@ -108,10 +108,9 @@ and net contributions after provider fees. Hosting coverage and manageable
 maintenance matter more than registration counts or revenue. Set hosted
 capacity limits from measured usage and available budget.
 
-Before inviting users, replace the landing page's €29 purchase, first-batch
-waitlist, shipping, and “no subscription, ever” language. Explain required
-hardware, the available setup flow, funding, and self-hosting. Review existing
-waitlist consent before repurposing that list.
+The former landing page's €29 purchase, first-batch waitlist, shipping, and “no
+subscription, ever” language has been replaced by the relay-served site, which
+explains required hardware, the setup flow, funding, and self-hosting.
 
 ## Why the scope changed
 

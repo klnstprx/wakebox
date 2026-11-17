@@ -31,10 +31,18 @@ var staticFS embed.FS
 // the "content" define and silently break whichever page was parsed first.
 var (
 	dashboardTpl = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/dashboard.html", "templates/target_row.html", "templates/device_status.html"))
-	setupTpl     = template.Must(template.ParseFS(templatesFS, "templates/public_base.html", "templates/setup.html"))
-	landingTpl   = template.Must(template.ParseFS(templatesFS, "templates/public_base.html", "templates/landing.html"))
-	securityTpl  = template.Must(template.ParseFS(templatesFS, "templates/public_base.html", "templates/security.html"))
+	setupTpl     = parsePublic("setup.html")
+	landingTpl   = parsePublic("landing.html")
+	securityTpl  = parsePublic("security.html")
+	privacyTpl   = parsePublic("privacy.html")
 )
+
+// parsePublic pairs a page with the shared public layout. Public pages can
+// read operator settings through the "site" template function.
+func parsePublic(page string) *template.Template {
+	return template.Must(template.New("").Funcs(template.FuncMap{"site": CurrentSite}).
+		ParseFS(templatesFS, "templates/public_base.html", "templates/"+page))
+}
 
 // staticSub is resolved at init time so a malformed embed surfaces at binary
 // startup rather than on the first /static/ request.
@@ -90,8 +98,11 @@ func RowFromTarget(t store.Target, secret string) Row {
 
 type Dashboard struct {
 	Secret string
-	Rows   []Row
-	Status DeviceStatus
+	// DeviceID is not a credential; the owner quotes it when asking the
+	// operator to delete the board's record (see /privacy).
+	DeviceID string
+	Rows     []Row
+	Status   DeviceStatus
 }
 
 // Presence is the three-way device-liveness state shown on the dashboard pill
@@ -157,6 +168,12 @@ func RenderSetup(w io.Writer, s Setup) error {
 
 func RenderSecurity(w io.Writer) error {
 	return securityTpl.ExecuteTemplate(w, "public", nil)
+}
+
+// RenderPrivacy writes the privacy notice: what the relay software stores,
+// followed by the operator's own section (see LoadSite).
+func RenderPrivacy(w io.Writer) error {
+	return privacyTpl.ExecuteTemplate(w, "public", nil)
 }
 
 // StaticHandler serves files under /static/ from the embedded FS.

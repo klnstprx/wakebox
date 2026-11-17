@@ -95,12 +95,14 @@
     // resize the row. The relay distinguishes delivery: 200 means a connected
     // device picked the command up; 202 means it was queued but nothing was
     // listening (the box is likely offline). 4xx/5xx → htmx:responseError.
+    // Neither the relay nor the board can see whether the PC actually woke, so
+    // the success text claims delivery only.
     if (elt.classList && elt.classList.contains("wake")) {
       var status = evt.detail.xhr ? evt.detail.xhr.status : 0;
       if (status === 202) {
         toast("WakeBox didn’t respond — is it online?", "warn");
       } else {
-        toast("Sent ✓", "ok");
+        toast("Delivered to your WakeBox ✓", "ok");
       }
     }
   });

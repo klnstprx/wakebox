@@ -4,7 +4,7 @@
 #
 # Why: with Cloudflare in front of wakebox.tech, the origin IP gets discovered
 # via Censys / DNS history / certificate transparency. Any scanner can then
-# hit 204.168.254.9:443 directly, bypassing CF's edge rate-limiting (E6).
+# hit <origin-ip>:443 directly, bypassing CF's edge rate-limiting (E6).
 # Locking :80/:443 to CF ranges closes the bypass — direct probes drop at the
 # kernel before reaching the relay's TLS handshake.
 #

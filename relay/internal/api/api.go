@@ -61,6 +61,7 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger
 	}
 	r.Get("/", landingHandler(logger, sender != nil))
 	r.Get("/security", securityPageHandler(logger))
+	r.Get("/privacy", privacyPageHandler(logger))
 	r.Post("/contact", contactHandler(s, limiter, sender))
 	r.Get("/healthz", healthzHandler(s))
 	r.Get("/.well-known/security.txt", securityTxtHandler())
@@ -317,7 +318,7 @@ func dashboardHandler(s *store.Store, logger zerolog.Logger, onlineWindow time.D
 		status := deviceStatusView(secret, lookupLastSeen(s, deviceID, logger), onlineWindow, time.Now())
 
 		var buf bytes.Buffer
-		if err := ui.RenderDashboard(&buf, ui.Dashboard{Secret: secret, Rows: rows, Status: status}); err != nil {
+		if err := ui.RenderDashboard(&buf, ui.Dashboard{Secret: secret, DeviceID: deviceID, Rows: rows, Status: status}); err != nil {
 			logger.Warn().Err(err).Msg("render dashboard")
 			http.Error(w, "render dashboard", http.StatusInternalServerError)
 			return

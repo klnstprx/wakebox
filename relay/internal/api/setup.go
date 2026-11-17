@@ -23,6 +23,18 @@ func securityPageHandler(logger zerolog.Logger) http.HandlerFunc {
 	}
 }
 
+func privacyPageHandler(logger zerolog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var buf bytes.Buffer
+		if err := ui.RenderPrivacy(&buf); err != nil {
+			logger.Warn().Err(err).Msg("render privacy")
+			http.Error(w, "render privacy", http.StatusInternalServerError)
+			return
+		}
+		writeHTML(w, http.StatusOK, buf.Bytes())
+	}
+}
+
 func setupHandler(logger zerolog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var buf bytes.Buffer

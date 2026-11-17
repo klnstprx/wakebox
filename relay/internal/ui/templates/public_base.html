@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="stylesheet" href="/static/landing.css?v=20260916-2">
-  <link rel="stylesheet" href="/static/setup-page.css">
+  <link rel="stylesheet" href="/static/setup-page.css?v=20261107">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -21,6 +21,6 @@
     <div class="nav__cta"><a class="btn btn--primary btn--sm" href="/setup">Set up your ESP32</a></div>
   </div></header>
   {{template "content" .}}
-  <footer class="footer"><div class="wrap footer__inner"><a class="brand" href="/">WakeBox</a><nav class="footer__cols" aria-label="Footer"><a href="/setup">Install or recover access</a><a href="/#funding">Hosting</a><a href="/#faq">Questions</a><a href="/security">Security</a></nav></div></footer>
+  <footer class="footer"><div class="wrap footer__inner"><a class="brand" href="/">WakeBox</a><nav class="footer__cols" aria-label="Footer"><a href="/setup">Install or recover access</a><a href="/#funding">Hosting</a><a href="/#faq">Questions</a><a href="/security">Security</a><a href="/privacy">Privacy</a>{{with site}}{{if .ContributeURL}}<a href="{{.ContributeURL}}" rel="noopener">Support hosting</a>{{end}}{{end}}</nav></div></footer>
 </body>
 </html>{{end}}

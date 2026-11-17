@@ -41,7 +41,7 @@ jobs:
         with:
           name: wakebox-esp32dev-0.4.3
           path: firmware/dist/
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error
 
   test:
@@ -109,5 +109,5 @@ jobs:
           path: |
             relay/dist/wakebox-0.4.3-linux-amd64.tar.gz
             relay/dist/SHA256SUMS
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error

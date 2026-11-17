@@ -1,0 +1,72 @@
+<!--
+  Operator section of /privacy for the hosted relay at wakebox.tech.
+  Install as /etc/wakebox/privacy-operator.html (root:wakebox 0640) and add
+    Environment=WAKEBOX_OPERATOR_NOTICE=/etc/wakebox/privacy-operator.html
+  to the relay unit (deploy/relay-privacy.conf). The relay reads it at startup;
+  restart after editing. This file is trusted HTML: keep it to plain markup.
+
+  Before publishing, replace every [[...]] placeholder. Each retention period
+  below must match the real configuration (deploy/journald-retention.conf,
+  nginx/fail2ban logrotate, deploy/backup.sh, deploy/nas-backup-pull.sh).
+  This is not legal advice; review it if the service grows beyond a pilot.
+-->
+<p>
+  The hosted relay at <strong>wakebox.tech</strong> is run by <strong>Ignacy Borzestowski</strong>,
+  Warsaw, Poland, who is responsible (the "controller") for the data described on this page.
+  Contact: the <a href="/#request-access">contact form</a>.
+</p>
+
+<h3>Why the data is processed</h3>
+<ul>
+  <li>
+    To run the service you asked for: storing your board, its computers and access hashes so the
+    relay can deliver wake requests (GDPR Art. 6(1)(b)).
+  </li>
+  <li>
+    To keep the service secure and available: short-lived IP records for rate limits, server and
+    security logs, and backups (legitimate interest, Art. 6(1)(f)).
+  </li>
+  <li>To answer messages you send through the contact form (Art. 6(1)(b) and (f)).</li>
+</ul>
+<p>Nothing is sold, used for advertising, or used to profile you.</p>
+
+<h3>Service providers</h3>
+<ul>
+  <li><strong>Hetzner Online GmbH</strong> (Germany) hosts the server in Helsinki, Finland.</li>
+  <li>
+    <strong>Cloudflare, Inc.</strong> sits in front of the relay as a proxy and sees every request,
+    including your IP address. Cloudflare may process data outside the EU under the EU-US Data
+    Privacy Framework and standard contractual clauses.
+  </li>
+  <li><strong>Netim</strong> (France) sends contact-form emails to the operator.</li>
+  <li>Backup copies are kept on the operator's own server at home in the EU.</li>
+</ul>
+
+<h3>How long it is kept on this relay</h3>
+<ul>
+  <li>Board, computers and dashboard-link hashes: until you or the operator delete them.</li>
+  <li>Server logs (relay requests without IP addresses, system and SSH logs): 14 days.</li>
+  <li>Security logs that record IP addresses of blocked login attempts: up to about two months.</li>
+  <li>
+    Backups of the relay database: 7 days on the server and 30 days in the off-site copy. Data you
+    delete therefore disappears from backups within 30 days.
+  </li>
+  <li>
+    Contact-form emails: as long as needed to handle your request, and deleted at the latest 12
+    months after the conversation ends.
+  </li>
+</ul>
+
+<h3>Your rights</h3>
+<p>
+  You can ask for access to, correction or deletion of your data, restrict or object to its
+  processing, or ask for a copy in a portable format. Use the contact form and include your board ID
+  (shown at the bottom of your dashboard); never send your dashboard link. Requests are answered
+  within one month.
+</p>
+<p>
+  You can also complain to a data protection authority, for example UODO (Poland) or the authority
+  where you live.
+</p>
+
+<p>Last updated: 2026-11-07.</p>

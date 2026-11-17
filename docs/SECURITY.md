@@ -91,7 +91,11 @@ contribution provider may collect payment details under its own policies.
 Before expanding the hosted pilot:
 
 - Inventory application, proxy, hosting-provider, and contribution data handling.
-  Publish a privacy notice reflecting actual behavior.
+  Publish a privacy notice reflecting actual behavior. The inventory is done and
+  rendered at `/privacy`: database contents, IP records deleted after one hour
+  (rate limits) or with the enrollment (at most 24 hours after completion), no
+  IPs in relay request logs, no cookies. Owners delete targets themselves;
+  device records are deleted by the operator on request (`relay delete-device`).
 - Set and verify retention for logs, abandoned enrollments, deleted-device
   records, and backups. Do not claim a seven-day event purge or IP hashing
   policy that has not been implemented and checked in deployment.
@@ -101,10 +105,14 @@ Before expanding the hosted pilot:
   backup was decompressed into an isolated temporary database, passed SQLite's
   integrity check, and served successfully from the current relay binary on a
   loopback-only listener with enrollment disabled. Production was not stopped
-  or modified during the drill, and no off-host backup destination is
-  configured yet.
-- Configure protected off-host backups and demonstrate restoring SQLite into a
-  working relay before relying on the hosted service for external users.
+  or modified during the drill.
+- Off-host copies: a home NAS pulls the archives nightly over Tailscale. The VPS
+  account it uses (`wbpull`) accepts one key, only from the NAS tailnet address,
+  restricted by `deploy/backup-serve.sh` to read-only rsync of
+  `/var/backups/wakebox-export` plus a success report; no shell, forwarding or
+  writes. The VPS cannot reach or delete the NAS copies. The NAS keeps 30 days,
+  so deleted device records can persist in backups for up to 30 days. A restore
+  drill from the NAS copy passed on 2026-11-07.
 - `security.txt` points to the live `/security` page, which directs reports
   through the working contact form. No response-time commitment is advertised.
 

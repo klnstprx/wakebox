@@ -9,7 +9,11 @@ User=wakebox
 Group=wakebox
 WorkingDirectory=/var/lib/wakebox
 Environment=WAKEBOX_DB=/var/lib/wakebox/wakebox.db
+# Self-hosters: set your own domain here.
 Environment=WAKEBOX_BASE_URL=https://wakebox.tech
+# Trusts the CF-Connecting-IP header for rate limits. Keep it ONLY when nothing
+# but Cloudflare (or a proxy that overwrites the header) can reach the relay;
+# otherwise clients can spoof their IP. See docs/SELF-HOSTING.md.
 Environment=WAKEBOX_TRUST_CF_IP=1
 ExecStart=/usr/local/bin/relay serve \
     -addr :443 \

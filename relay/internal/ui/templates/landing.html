@@ -47,8 +47,8 @@
     <section class="section section--alt" id="funding"><div class="wrap">
       <header class="section__head"><span class="kicker mono">04 / hosting</span><h2>Hosting</h2></header>
       <div class="cards-2">
-        <article class="card"><h3>Free during the pilot</h3><p>The hosted relay is free and invite-only during the pilot. Payments are not enabled.</p><p>Capacity is limited. Pricing may change after the pilot.</p><a class="link-arrow" href="#request-access">Request access →</a></article>
-        <article class="card"><h3>Self-hosting</h3><p>You can run your own relay. It needs a public HTTPS address and a certificate trusted by the firmware. The self-hosting instructions still need end-to-end testing.</p></article>
+        <article class="card"><h3>Free during the pilot</h3><p>The hosted relay is free and invite-only during the pilot.{{with site}}{{if .ContributeURL}} If it's useful to you, you can <a href="{{.ContributeURL}}" rel="noopener">help cover hosting costs</a>; it's optional and never required.{{else}} Payments are not enabled.{{end}}{{end}}</p><p>Capacity is limited. Pricing may change after the pilot.</p><a class="link-arrow" href="#request-access">Request access →</a></article>
+        <article class="card"><h3>Self-hosting</h3><p>You can run your own relay. It needs a public HTTPS address and a Let's Encrypt certificate. The <a href="https://github.com/klnstprx/wakebox/blob/main/docs/SELF-HOSTING.md" rel="noopener">self-hosting guide</a> covers installation, HTTPS, backups and updates; using it with a board is not yet tested.</p></article>
       </div>
     </div></section>
     <section class="section" id="request-access"><div class="wrap faq-wrap">

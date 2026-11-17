@@ -1,8 +1,8 @@
 # DIY release roadmap
 
-Updated: 2026-10-05. Status: invite-only hosted pilot is deployed; browser
+Updated: 2026-11-07. Status: invite-only hosted pilot is deployed; browser
 enrollment and an off-LAN Linux PC wake are confirmed. Remaining physical recovery,
-Wi-Fi changes, two-board isolation, and off-host backup are pending.
+Wi-Fi changes, and two-board isolation are pending.
 
 This is the active roadmap. [DESIGN.md](DESIGN.md) defines product decisions;
 [ARCHITECTURE.md](ARCHITECTURE.md) records current behavior and the transition.
@@ -50,7 +50,10 @@ Depends on the enrollment contract from Phase 1.
 
 - [ ] Validate named boards starting from the existing `esp32dev` configuration.
   Record USB interface, flash requirements, BOOT/reset behavior, LED differences,
-  and tested platform/browser combinations.
+  and tested platform/browser combinations. Decision (2026-11-07): list only the
+  tested ESP32-D0WD-V3 / CP210x `esp32dev` board; other boards are community
+  contributions (README "Other boards"). Remaining: the physical checks in
+  RELEASE.md.
 - [x] Build versioned credential-free images, checksums, and build instructions
   in CI. Publication waits for physical verification.
   Choose/add a permissive firmware/relay license and review bundled dependency
@@ -73,21 +76,31 @@ Record actual board/browser smoke results.
 Depends on Phases 1–2.
 
 - [ ] Replace the primary operator-assisted quickstart with the tested DIY flow;
-  preserve a separate operator reference.
-- [ ] Document MAC discovery, BIOS/OS WoL setup, network isolation, and continuous
+  preserve a separate operator reference. [QUICKSTART.md](QUICKSTART.md) is
+  written; USAGE.md stays the operator reference. Remaining: one person outside
+  development follows it unaided.
+- [x] Document MAC discovery, BIOS/OS WoL setup, network isolation, and continuous
   ESP32 power. Describe tested wake conditions rather than universal PC support.
-- [ ] Verify messages distinguish ESP32 presence and relay handoff from successful
-  target wake; document retry behavior.
+  See [WAKE-ON-LAN.md](WAKE-ON-LAN.md); only the Linux PC wake is tested.
+- [x] Verify messages distinguish ESP32 presence and relay handoff from successful
+  target wake; document retry behavior. The dashboard shows Online/Offline for
+  the board and "Delivered to your WakeBox" (not "woke") for a 200; a 202 says
+  the board didn't respond. Behavior is documented in WAKE-ON-LAN.md.
 - [ ] Test/document a fresh HTTPS relay deployment, SQLite persistence,
   self-service enrollment, updates, and backup/restore. Binary/systemd first;
+  [SELF-HOSTING.md](SELF-HOSTING.md) is written and its server steps passed in a
+  clean Debian 13 container on 2026-11-07 (checksums, install, TLS, invites,
+  persistence, upgrade across migrations, backup/restore). Remaining: a real
+  Let's Encrypt certificate with a board, and the systemd sandbox on a fresh host.
   container packaging is optional.
 - [ ] Test moving a board from hosted to independent relay, including old-service
   revocation and issuing a new bookmark.
-- [ ] Replace hardware pricing, batch waitlist, and lifetime promises on the site
-  with required hardware, setup, contributions, and self-hosting. Review existing
-  waitlist consent before changing its use.
-- [ ] Extend CI to cover the site and reproducible firmware builds alongside
-  existing relay checks.
+- [x] Replace hardware pricing, batch waitlist, and lifetime promises on the site
+  with required hardware, setup, contributions, and self-hosting. The relay now
+  serves the website; the former standalone site and its waitlist service were
+  removed from the repository, and no waitlist database is deployed.
+- [ ] Extend CI to cover reproducible firmware builds alongside the existing relay
+  checks and firmware relinking verification.
 
 **Done when:** a new user follows the docs to achieve an off-LAN wake with
 either relay option. Public copy describes available behavior.
@@ -100,17 +113,33 @@ does not mean unrestricted registration should immediately open.
 - [x] Verify live TLS/proxy configuration, secret redaction, and the rate-limited
   contact form used to request an invite. The live `/security` page directs
   private reports through that form; `security.txt` points to the page.
-- [ ] Review log retention and publish a complete privacy notice.
+- [ ] Review log retention and publish a complete privacy notice. The relay
+  serves `/privacy` (software facts plus an operator section from
+  `WAKEBOX_OPERATOR_NOTICE`); the hosted draft is `deploy/privacy-operator.html`
+  with 14-day journal retention (`deploy/journald-retention.conf`). Remaining:
+  fill in the operator's details, apply the journal limit, deploy.
 - [x] Enable daily scheduled SQLite backups with seven-day local retention and
   perform a restore drill. The newest backup was decompressed into an isolated
   database, passed SQLite integrity checks, and served successfully from the
   current relay binary on a loopback-only listener with enrollment disabled.
-- [ ] Configure protected off-host backup storage and repeat the relay restore
-  drill from that destination. Local backups do not protect against VPS disk loss.
-- [ ] Exercise capacity limits and disable/re-enable enrollment. Set initial
-  limits using observed resource usage and the hosting budget.
+- [x] Configure protected off-host backup storage and repeat the relay restore
+  drill from that destination. A home NAS pulls the daily archives over
+  Tailscale (`deploy/nas-backup-pull.sh`) through a key restricted to read-only
+  rsync of an export directory (`deploy/backup-serve.sh`), verifies the newest
+  archive, keeps 30 days, and reports success to the VPS journal. On 2026-11-07
+  the NAS copy was restored and served by the production relay binary on a
+  loopback-only listener with enrollment disabled; row counts matched live.
+- [x] Exercise capacity limits and disable/re-enable enrollment. Set initial
+  limits using observed resource usage and the hosting budget. Measured
+  2026-11-07 (see USAGE.md "Capacity"): every configured limit returns its
+  documented status, disabling enrollment blocks only new registrations, and the
+  defaults stay as pilot values. Fixed on the way: long-polls could fill the
+  shared request budget at ~290 boards, a full rate-limit table locked out new
+  clients for hours, and `WAKEBOX_MAX_BOOKMARKS` was ignored by the CLI.
 - [ ] Add an optional contribution link without gating wakes or creating product
-  accounts. Choose the provider before publishing the privacy copy.
+  accounts. Choose the provider before publishing the privacy copy. Implemented
+  as `WAKEBOX_CONTRIBUTE_URL` (footer, hosting section, privacy notice);
+  remaining: choose the provider and set the URL.
 - [ ] Invite a small group with their own supported boards. Collect voluntary
   setup feedback, off-LAN wake results, repeat-use feedback, and support time.
 - [ ] Record monthly hosting, backup/domain costs, net contributions, and
@@ -135,9 +164,10 @@ automation are outside this roadmap. Deferred items are not commitments.
 
 | Decision | Resolve by |
 |---|---|
-| Exact named supported board | Phase 2 physical verification, before publishing images |
+| Exact named supported board | Decided: tested ESP32-D0WD-V3 / CP210x `esp32dev` only; others by contribution |
 | Distribution package verification | Phase 2, before release publication; project license is MIT |
-| Hosted limits, contribution provider, data retention | Phase 4, before external pilot access |
+| Hosted limits, contribution provider | Phase 4, before external pilot access |
+| Data retention | Decided: 14-day logs, 7/30-day backups, short-lived IP records (see /privacy) |
 | Whether a required fee is needed and what it would be | After measured hosting and contribution results |
 
 Related: [security](SECURITY.md), [current operator setup](USAGE.md),

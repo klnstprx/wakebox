@@ -14,7 +14,7 @@ operational work below.
 | Hardware | Browser enrollment, USB setup details, Wi-Fi scanning, captured magic packet, local and off-LAN PC wake confirmed | Physical recovery, Wi-Fi change, interrupted enrollment/power loss, settings-preserving USB update, and two-board isolation |
 | Repository | Current source scan found no credentials; isolated Git rewrite preserved trees/topology and removed personal email metadata | Commit final changes, repeat scan/rewrite, then push rewritten history |
 | Distribution | Project MIT license, bundled web asset notices, relay dependency license archive and firmware relinking package | Verify the exact CI artifacts before publishing a release |
-| Hosted operations | Invite gating, TLS trusted by the firmware, resource limits, daily local backups and isolated restore checks pass | Off-host backups, explicit log retention and a complete privacy notice before external onboarding |
+| Hosted operations | Invite gating, TLS trusted by the firmware, resource limits, daily backups with off-host NAS copies, and restore drills from local and off-host copies pass | Explicit log retention and a complete privacy notice before external onboarding |
 
 The full hardware record is in [USAGE.md](USAGE.md). These are observations,
 not a claim that every board or PC is supported.
@@ -122,12 +122,16 @@ rewriting is not a guarantee that historical copies disappear.
 
 ## Deploy the verified build
 
+CI artifacts expire after 90 days (they had already expired once at 30 days,
+leaving `deploy.sh` nothing to download). Attach every deployed build to a
+GitHub release so a verified copy outlives the artifact.
+
 `deploy/deploy.sh <run-id>` downloads the green CI archive, verifies its checksum,
 extracts the executable, asks before deployment, runs the configured database
 backup service, installs the executable and checks health through Cloudflare.
 This requires the backup unit to be installed. Keep the previous executable and
 database backup for rollback. Follow [USAGE.md](USAGE.md) for configuration.
 
-Before inviting external users, complete the remaining physical checks, configure
-and restore an off-host backup, set log retention, and publish the actual privacy
-and deletion behavior. Payments and product accounts remain separate work.
+Before inviting external users, complete the remaining physical checks, set log
+retention, and publish the actual privacy and deletion behavior (including the
+30-day off-host backup retention). Payments and product accounts remain separate work.
