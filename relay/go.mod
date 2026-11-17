@@ -2,7 +2,7 @@ module wakebox/relay
 
 go 1.26.3
 
-toolchain go1.26.8
+toolchain go1.26.11
 
 require (
 	github.com/go-chi/chi/v5 v5.3.0
