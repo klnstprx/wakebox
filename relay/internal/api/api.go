@@ -60,6 +60,7 @@ func NewRouter(q *queue.Queue, s *store.Store, pollTimeout time.Duration, logger
 		logger.Warn().Msg("contact email configuration is invalid")
 	}
 	r.Get("/", landingHandler(logger, sender != nil))
+	r.Get("/docs", docsPageHandler(logger))
 	r.Get("/security", securityPageHandler(logger))
 	r.Get("/privacy", privacyPageHandler(logger))
 	r.Post("/contact", contactHandler(s, limiter, sender))

@@ -33,6 +33,7 @@ var (
 	dashboardTpl = template.Must(template.ParseFS(templatesFS, "templates/base.html", "templates/dashboard.html", "templates/target_row.html", "templates/device_status.html"))
 	setupTpl     = parsePublic("setup.html")
 	landingTpl   = parsePublic("landing.html")
+	docsTpl      = parsePublic("docs.html")
 	securityTpl  = parsePublic("security.html")
 	privacyTpl   = parsePublic("privacy.html")
 )
@@ -168,6 +169,10 @@ func RenderSetup(w io.Writer, s Setup) error {
 
 func RenderSecurity(w io.Writer) error {
 	return securityTpl.ExecuteTemplate(w, "public", nil)
+}
+
+func RenderDocs(w io.Writer) error {
+	return docsTpl.ExecuteTemplate(w, "public", nil)
 }
 
 // RenderPrivacy writes the privacy notice: what the relay software stores,

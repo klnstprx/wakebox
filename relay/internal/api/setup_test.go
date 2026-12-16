@@ -57,3 +57,31 @@ func TestSetupScriptHasReloadAndUSBFailureRecovery(t *testing.T) {
 		}
 	}
 }
+
+func TestDocsPageAndLandingLinks(t *testing.T) {
+	f := newFixture(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/docs", nil)
+	rec := httptest.NewRecorder()
+	f.router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /docs status=%d body=%q", rec.Code, rec.Body.String())
+	}
+	for _, want := range []string{"WakeBox Documentation", "Wake-on-LAN", "LED", "esptool.py", "https://github.com/klnstprx/wakebox"} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("/docs missing %q", want)
+		}
+	}
+
+	reqHome := httptest.NewRequest(http.MethodGet, "/", nil)
+	recHome := httptest.NewRecorder()
+	f.router.ServeHTTP(recHome, reqHome)
+	if recHome.Code != http.StatusOK {
+		t.Fatalf("GET / status=%d", recHome.Code)
+	}
+	for _, want := range []string{`href="/docs"`, `href="https://github.com/klnstprx/wakebox"`} {
+		if !strings.Contains(recHome.Body.String(), want) {
+			t.Errorf("/ missing %q", want)
+		}
+	}
+}
