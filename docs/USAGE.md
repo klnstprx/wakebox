@@ -116,7 +116,9 @@ WAKEBOX_ENROLLMENT_ENABLED=1 \
 privacy notice (who runs the relay, providers, log and backup retention); see
 [`deploy/privacy-operator.html`](../deploy/privacy-operator.html) for the hosted
 relay's version. The relay reads it at startup and refuses to start if it is
-missing. `WAKEBOX_CONTRIBUTE_URL` must be an `https` URL.
+missing or unreadable: the `wakebox` user needs to reach it, so give the
+group search access to its directory (`/etc/wakebox` is `0710 root:wakebox`)
+and the file `0640 root:wakebox`. `WAKEBOX_CONTRIBUTE_URL` must be an `https` URL.
 
 ### Capacity
 
