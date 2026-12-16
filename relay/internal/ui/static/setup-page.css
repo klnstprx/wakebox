@@ -5,10 +5,21 @@
 .setup-page h2 { font-size: 1.2rem; margin-bottom: .65rem; }
 .setup-page p { margin: .8rem 0; color: var(--text-dim); }
 .setup-page p a { color: var(--accent-2); text-decoration: underline; text-underline-offset: .2em; }
-.setup-stage { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 1rem; padding: 1.7rem 0; border-top: 1px solid var(--line); }
-.setup-stage:first-of-type { margin-top: 1.5rem; }
+
+.setup-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: 1.25rem 0 1.5rem; border-bottom: 1px solid var(--line); padding-bottom: .9rem; }
+.setup-tab { padding: .5rem .95rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel); color: var(--text-dim); font: inherit; font-size: .95rem; font-weight: 500; cursor: pointer; }
+.setup-tab:hover { color: var(--text); border-color: var(--text-faint); }
+.setup-tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+.setup-stage { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 1rem; padding: 1.7rem 0; border-top: 1px solid var(--line); transition: opacity .15s ease; }
+.setup-stage:first-of-type { margin-top: 1.25rem; }
+.setup-stage--muted { opacity: .62; }
+.setup-stage--done .setup-number { border-color: var(--green); color: var(--green); }
 .setup-number { display: grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--text-dim); font-family: var(--mono); font-size: .85rem; }
-.setup-actions { display: flex; gap: .75rem; flex-wrap: wrap; }
+
+.setup-actions { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; }
+.setup-actions--spaced { margin-top: 1rem; }
+.btn-link { background: none; border: 0; padding: .4rem 0; color: var(--accent-2); font: inherit; font-size: .92rem; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .setup-note { font-size: .9rem; }
 .setup-page button:disabled { opacity: .5; cursor: not-allowed; }
 .setup-page .callout, .recovery-confirm { padding: 1rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel-2); }
@@ -17,11 +28,29 @@
 .setup-result { margin-top: 1rem; }
 .setup-page .setup-message--success { color: var(--green); }
 .setup-page .setup-message--error { color: var(--red); }
-.setup-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; margin: 1rem 0; }
-.setup-copy strong { grid-column: 1 / -1; }
-.setup-copy code { overflow-wrap: anywhere; padding: .7rem; border-radius: var(--r-sm); background: var(--ink); font-family: var(--mono); font-size: .85rem; }
+
+.setup-copy { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem .75rem; align-items: center; margin: .75rem 0; }
+.setup-copy strong { font-size: .9rem; color: var(--text-dim); white-space: nowrap; }
+.setup-copy code { overflow-wrap: anywhere; padding: .55rem .7rem; border-radius: var(--r-sm); background: var(--ink); font-family: var(--mono); font-size: .88rem; color: var(--text); }
+
+.setup-checklist ol { margin: .6rem 0; padding-left: 1.35rem; color: var(--text-dim); }
+.setup-checklist li { margin: .45rem 0; }
+.setup-checklist li strong { color: var(--text); }
+
+.setup-waiting { margin-top: 1rem; }
+.setup-waiting p { margin: .35rem 0; color: var(--text); }
+.setup-waiting .setup-note { color: var(--text-dim); }
+
+.setup-card-group { display: grid; gap: 1.5rem; margin-top: 1.25rem; }
+.setup-subcard { padding-top: 1.4rem; border-top: 1px solid var(--line); }
+
 .recovery-confirm { margin-top: 1rem; }
+.recovery-confirm label { display: flex; gap: .55rem; align-items: flex-start; color: var(--text); }
 .recovery-confirm .btn { margin-top: .75rem; }
+
+.setup-footer { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.setup-footer .setup-note { margin: .4rem 0; font-size: .85rem; }
+
 .setup-page input { accent-color: var(--accent); }
 .setup-page input[type="text"], .contact-form input, .contact-form textarea { display: block; width: 100%; min-width: 0; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel); color: var(--text); padding: .75rem; font: inherit; }
 .contact-form { display: grid; gap: .8rem; }
@@ -29,12 +58,14 @@
 .contact-form button { justify-self: start; }
 .contact-status { color: var(--green); margin-bottom: 1rem; }
 .setup-page [hidden] { display: none; }
-@media (max-width: 480px) {
+
+@media (max-width: 560px) {
   .setup-page { padding-top: 1.5rem; }
   .setup-stage { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
   .setup-copy { grid-template-columns: minmax(0, 1fr); }
   .setup-copy button { justify-self: start; }
 }
+
 /* Prose lists on text pages (privacy notice): match paragraph styling. */
 .setup-page .prose ul { margin: .8rem 0; padding-left: 1.25rem; color: var(--text-dim); }
 .setup-page .prose li { list-style: disc; margin: .35rem 0; }

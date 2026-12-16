@@ -1,9 +1,14 @@
 <!--
   Operator section of /privacy for the hosted relay at wakebox.tech.
-  Install as /etc/wakebox/privacy-operator.html (root:wakebox 0640) and add
-    Environment=WAKEBOX_OPERATOR_NOTICE=/etc/wakebox/privacy-operator.html
-  to the relay unit (deploy/relay-privacy.conf). The relay reads it at startup;
-  restart after editing. This file is trusted HTML: keep it to plain markup.
+  Install it where the relay user can read it, then add the drop-in
+  deploy/relay-privacy.conf:
+    sudo chgrp wakebox /etc/wakebox && sudo chmod 0710 /etc/wakebox
+    sudo install -m 0640 -o root -g wakebox privacy-operator.html /etc/wakebox/
+  /etc/wakebox also holds contact.env (root-only, 0600), so it is 0700 by
+  default; 0710 lets the relay open files by name without listing or reading
+  root-only ones. If the relay cannot read the notice it refuses to start.
+  The relay reads it at startup; restart after editing. This file is trusted
+  HTML: keep it to plain markup.
 
   Before publishing, replace every [[...]] placeholder. Each retention period
   below must match the real configuration (deploy/journald-retention.conf,

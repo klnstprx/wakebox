@@ -15,7 +15,7 @@ func TestSetupRendersSelfServiceInstaller(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 	}
-	for _, want := range []string{"Connect and install", "Read setup details", "Register this board", "Recover access", "/static/firmware/manifest.json", "/static/setup.js"} {
+	for _, want := range []string{"New board", "Update firmware", "Recover / Wi-Fi", "Connect and install", "Pair this board", "Show board Wi-Fi details", "Recover access", "/static/firmware/manifest.json", "/static/setup.js"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("setup page missing %q", want)
 		}
@@ -51,7 +51,7 @@ func TestSetupScriptHasReloadAndUSBFailureRecovery(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d", rec.Code)
 	}
-	for _, want := range []string{"sessionStorage", "NotFoundError", "InvalidStateError", "timed out", "board disconnected", "retry"} {
+	for _, want := range []string{"sessionStorage", "NotFoundError", "InvalidStateError", "timed out", "board disconnected", "retry", "WB_SETUP_CODE", "ewt-install-dialog"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("setup script missing %q", want)
 		}

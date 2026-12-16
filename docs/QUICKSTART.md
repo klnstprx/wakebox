@@ -12,8 +12,8 @@ Plan for about 20 minutes, plus the one-time computer setup.
   If you get another board working, please [tell us](../README.md#other-boards).
 - **A USB data cable** (some cables only charge) and a permanent USB power supply
   for the board.
-- **Chrome, Edge or another Chromium browser on a desktop computer.** Installing
-  uses Web Serial, which Firefox and Safari don't support.
+- **A desktop browser with Web Serial** (such as Chrome, Edge, or Firefox 161+).
+  Mobile browsers do not support Web Serial for USB flashing.
 - **A 2.4 GHz Wi-Fi network.** The ESP32 can't join 5 GHz-only networks.
 - **A computer to wake**, connected by Ethernet to the same network and prepared
   for Wake-on-LAN. Follow [Preparing a computer for Wake-on-LAN](WAKE-ON-LAN.md)
@@ -21,26 +21,26 @@ Plan for about 20 minutes, plus the one-time computer setup.
 - **A relay.** Either an invite to the hosted relay at wakebox.tech (request one
   at <https://wakebox.tech/#request-access>), or [your own relay](SELF-HOSTING.md).
 
-## 1. Install the firmware
+## 1. Flash and pair over USB
 
 1. Open your relay's setup page, for example <https://wakebox.tech/setup>, and
-   enter your invite.
+   stay on the **New board** tab.
 2. Plug the ESP32 into your computer with the USB cable.
-3. Select **Connect and install** and pick the board's serial port. On a first
-   install, choose to **erase** the board. Wait for the installer to finish, then
-   close its dialog.
+3. Select **Connect and install**, pick the board's serial port, and check
+   **Erase device** on a first install. When installation finishes, click
+   **Done**.
+4. Enter your invite code in step 2 and select **Pair this board**. Setup reads
+   the board's temporary Wi-Fi credentials and sends the relay pairing code
+   directly over USB.
 
-## 2. Connect it to your Wi-Fi and register
+## 2. Connect it to your home Wi-Fi
 
-1. Select **Read setup details**. The page shows the board's temporary setup
-   network and password.
-2. Select **Register this board** and copy the **setup code**.
-3. On your computer or phone, join the board's setup network using that
-   password, then open <http://192.168.4.1/>.
-4. Choose your home Wi-Fi, enter its password, paste the setup code and submit.
-   Your Wi-Fi password stays on the board.
-5. Reconnect to your normal network and go back to the original setup tab. Keep
-   that tab open: when registration finishes it shows your **private dashboard
+1. On your computer or phone, join the board's temporary `WakeBox-...` network
+   using the password shown in step 3, then open <http://192.168.4.1/>.
+2. Choose your home 2.4 GHz Wi-Fi, enter its password, and click **Connect and
+   finish**. Your Wi-Fi password stays on the board.
+3. Reconnect to your normal network and go back to the original setup tab. Keep
+   that tab open: when pairing finishes it shows your **private dashboard
    link**.
 
 ## 3. Save your dashboard link

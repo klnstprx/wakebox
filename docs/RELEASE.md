@@ -1,6 +1,6 @@
 # Public release
 
-Updated: 2026-10-05. Candidate: 0.4.3. The repository is still private.
+Updated: 2026-12-16. Candidate: 0.5.0. The repository is still private.
 Source publication and opening hosted enrollment are separate decisions. Keep
 hosted registration invite-only while finishing the physical verification and
 operational work below.
@@ -24,14 +24,16 @@ not a claim that every board or PC is supported.
 Use the browser and portal for these checks; no serial terminal is needed.
 Keep the existing private dashboard link available locally for comparison.
 
-- Hold BOOT for ten seconds and release, then read setup details at `/setup`.
-  Change the Wi-Fi configuration in the portal. Confirm the original dashboard
-  link and target list still work after reconnection, then test a wake.
-- Enter setup again and create a recovery code at `/setup`. Confirm revocation,
-  redeem through the board portal, and save the replacement dashboard link.
+- Hold BOOT for ten seconds and release, then open **Recover / Wi-Fi** on `/setup`
+  and click **Show board Wi-Fi details**. Join the temporary network and change
+  the Wi-Fi configuration in the portal. Confirm the original dashboard link and
+  target list still work after reconnection, then test a wake.
+- Enter setup again, open **Recover / Wi-Fi** at `/setup`, confirm revocation,
+  and click **Recover access**. Confirm the board finishes recovery over USB (or
+  via the portal if Wi-Fi is unset) and save the replacement dashboard link.
   Verify targets remain and every previous link returns 404. Test another wake.
-- Install an update without selecting erase. Verify enrollment, Wi-Fi, targets
-  and the current owner link survive.
+- On the **Update firmware** tab, install an update without selecting erase.
+  Verify enrollment, Wi-Fi, targets and the current owner link survive.
 - On a clean board, interrupt enrollment with power loss, then reconnect and
   reload the original setup tab. Verify completion without another device or
   invite reservation. Use a second clean board with the same image and confirm
@@ -50,11 +52,11 @@ export PLATFORMIO_BUILD_FLAGS="-fdebug-prefix-map=$PWD=/wakebox -fdebug-prefix-m
 pio run --project-dir firmware --environment esp32dev --verbose > /tmp/wakebox-firmware-build.log 2>&1
 python3 firmware/scripts/package_relinking_kit.py \
   --verbose-log /tmp/wakebox-firmware-build.log \
-  --output firmware/dist/wakebox-0.4.3-relinking-kit.tar.gz
+  --output firmware/dist/wakebox-0.5.0-relinking-kit.tar.gz
 ```
 
 Publish the current `manifest.json`, its four versioned firmware parts,
-`wakebox-0.4.3-relinking-kit.tar.gz` and `SHA256SUMS` together. The kit supplies
+`wakebox-0.5.0-relinking-kit.tar.gz` and `SHA256SUMS` together. The kit supplies
 application objects/source, framework sources, exact archives/linker inputs,
 license notices and `relink.sh`; the Arduino framework retains its LGPL license.
 Build offsets come from PlatformIO rather than a separate release table. CI
@@ -78,7 +80,7 @@ go run github.com/google/go-licenses/v2@v2.0.1 save ./cmd/relay \
   --ignore wakebox/relay --save_path dist/licenses
 go run github.com/google/go-licenses/v2@v2.0.1 report ./cmd/relay \
   --ignore wakebox/relay > dist/licenses.csv
-python3 scripts/package_release.py --version 0.4.3 \
+python3 scripts/package_release.py --version 0.5.0 \
   --binary relay-linux-amd64 --licenses dist/licenses \
   --license-report dist/licenses.csv --go-license "$(go env GOROOT)/LICENSE" \
   --output-dir dist
