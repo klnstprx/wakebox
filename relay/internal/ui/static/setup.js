@@ -339,17 +339,21 @@
     let reader;
     let writer;
     try {
-      // Boot the application after flashing or a USB reconnect. Firmware keeps
-      // an active setup request across this reset (including fresh enrollment).
-      try {
-        await port.setSignals({ dataTerminalReady: false, requestToSend: true });
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      } catch (_) {
-        // Bridges without signal control can still answer command retries.
-      } finally {
+      const info = typeof port.getInfo === "function" ? port.getInfo() : null;
+      const isEspressifNativeUsb = info && info.usbVendorId === 0x303a;
+      if (!isEspressifNativeUsb) {
+        // Boot the application after flashing or a USB reconnect on UART bridges.
+        // Native Espressif USB-CDC drops its port on reset, so skip the pulse there.
         try {
-          await port.setSignals({ dataTerminalReady: false, requestToSend: false });
-        } catch (_) {}
+          await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        } catch (_) {
+          // Bridges without signal control can still answer command retries.
+        } finally {
+          try {
+            await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+          } catch (_) {}
+        }
       }
 
       reader = port.readable.getReader();

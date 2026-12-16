@@ -153,9 +153,9 @@ def deterministic_tar_gz(source: pathlib.Path, output: pathlib.Path) -> None:
                 archive.add(source, arcname=source.name, filter=normalize)
 
 
-def choose_lgpl(path: pathlib.Path | None) -> pathlib.Path:
+def choose_lgpl(path: pathlib.Path | None, packages: pathlib.Path, toolchain: str) -> pathlib.Path:
     if path is None:
-        path = DEFAULT_PACKAGES / "toolchain-xtensa-esp32/share/licenses/gcc/COPYING.LIB"
+        path = packages / toolchain / "share/licenses/gcc/COPYING.LIB"
     return require(path, "LGPL-2.1 license text")
 
 
@@ -183,20 +183,20 @@ def download_sdk_licenses(destination: pathlib.Path) -> None:
         (destination / name).write_bytes(data)
 
 
-def extract_link_command(verbose_log: pathlib.Path) -> str:
-    prefix = "xtensa-esp32-elf-g++ -o .pio/build/esp32dev/firmware.elf"
+def extract_link_command(verbose_log: pathlib.Path, gxx: str, env_name: str) -> str:
+    prefix = f"{gxx} -o .pio/build/{env_name}/firmware.elf"
     matches = [line for line in verbose_log.read_text(errors="replace").splitlines() if line.startswith(prefix)]
     if len(matches) != 1:
-        raise SystemExit(f"expected one final linker command in {verbose_log}, found {len(matches)}")
+        raise SystemExit(f"expected one final linker command in {verbose_log} for {prefix}, found {len(matches)}")
     return matches[0]
 
 
-def portable_link_command(command: str, framework: pathlib.Path) -> str:
+def portable_link_command(command: str, framework: pathlib.Path, env_name: str, sdk_target: str) -> str:
     replacements = (
-        (str(PROJECT_DIR / ".pio/build/esp32dev/firmware.map"), "relinked/firmware.map"),
-        (".pio/build/esp32dev/firmware.elf", "relinked/firmware.elf"),
-        (".pio/build/esp32dev/", "linker-inputs/platformio-build/"),
-        (str(framework / "tools/sdk/esp32"), "linker-inputs/esp-idf"),
+        (str(PROJECT_DIR / f".pio/build/{env_name}/firmware.map"), "relinked/firmware.map"),
+        (f".pio/build/{env_name}/firmware.elf", "relinked/firmware.elf"),
+        (f".pio/build/{env_name}/", "linker-inputs/platformio-build/"),
+        (str(framework / "tools/sdk" / sdk_target), "linker-inputs/esp-idf"),
     )
     result = command
     for old, new in replacements:
@@ -216,17 +216,19 @@ def sanitize_text(text: str, args: argparse.Namespace) -> str:
     return text
 
 
-def package_metadata(packages: pathlib.Path) -> dict[str, object]:
+def package_metadata(packages: pathlib.Path, toolchain: str) -> dict[str, object]:
     metadata: dict[str, object] = {}
-    for name in PACKAGE_NAMES:
+    names = tuple(toolchain if name == "toolchain-xtensa-esp32" else name for name in PACKAGE_NAMES)
+    for name in names:
         package_json = require(packages / name / "package.json", f"{name} package metadata")
         metadata[name] = json.loads(package_json.read_text())
     return metadata
 
 
-def installed_package_manifest(packages: pathlib.Path, framework: pathlib.Path, platform: pathlib.Path) -> list[dict[str, str]]:
+def installed_package_manifest(packages: pathlib.Path, framework: pathlib.Path, platform: pathlib.Path, toolchain: str) -> list[dict[str, str]]:
+    names = tuple(toolchain if name == "toolchain-xtensa-esp32" else name for name in PACKAGE_NAMES)
     roots = {"framework-arduinoespressif32": framework, "platform-espressif32": platform}
-    roots.update({name: packages / name for name in PACKAGE_NAMES if name != "framework-arduinoespressif32"})
+    roots.update({name: packages / name for name in names if name != "framework-arduinoespressif32"})
     rows: list[dict[str, str]] = []
     for name, root in sorted(roots.items()):
         require(root, f"installed package {name}")
@@ -235,8 +237,8 @@ def installed_package_manifest(packages: pathlib.Path, framework: pathlib.Path, 
     return rows
 
 
-def copy_sdk_linker_inputs(build_map: pathlib.Path, framework: pathlib.Path, destination: pathlib.Path) -> list[str]:
-    sdk_root = framework / "tools/sdk/esp32"
+def copy_sdk_linker_inputs(build_map: pathlib.Path, framework: pathlib.Path, sdk_target: str, destination: pathlib.Path) -> list[str]:
+    sdk_root = framework / "tools/sdk" / sdk_target
     expression = re.compile(re.escape(str(sdk_root)) + r"/[^\s()]+?\.a")
     archives = sorted({pathlib.Path(match.group(0)) for match in expression.finditer(build_map.read_text(errors="replace"))})
     if not archives:
@@ -274,17 +276,17 @@ def write_release_notes(
         "the installed framework package, package checksums, build evidence, and license notices.\n\n"
         "It contains the exact application objects, built Arduino/dependency archives, "
         "ESP-IDF SDK archives, linker scripts, and final link command from WakeBox "
-        f"{version}. "
+        f"{version} ({args.env}). "
         "Run `./relink.sh`; a successful run creates `relinked/firmware.elf`.\n\n"
-        "The script uses `xtensa-esp32-elf-g++` from `PATH`; when PlatformIO is installed "
+        f"The script uses `{args.gxx}` from `PATH`; when PlatformIO is installed "
         "in its default location it also checks "
-        "`$HOME/.platformio/packages/toolchain-xtensa-esp32/bin`. The pinned package version "
+        f"`$HOME/.platformio/packages/{args.toolchain}/bin`. The pinned package version "
         "is recorded in `metadata/packages.json`.\n\n"
         "This is release engineering material, not legal certification. See "
         "`SDK_PROVENANCE.md` for the scope and limits of the SDK notice inventory.\n"
     )
     (root / "REBUILD_COMMAND.txt").write_text(
-        "platformio run --project-dir firmware --environment esp32dev\n"
+        f"platformio run --project-dir firmware --environment {args.env}\n"
     )
     (root / "SDK_PROVENANCE.md").write_text(
         "# SDK provenance and notice scope\n\n"
@@ -323,7 +325,11 @@ def write_release_notes(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build-dir", type=pathlib.Path, default=PROJECT_DIR / ".pio/build/esp32dev")
+    parser.add_argument("--env", default="esp32dev")
+    parser.add_argument("--sdk-target", default="esp32")
+    parser.add_argument("--toolchain", default="toolchain-xtensa-esp32")
+    parser.add_argument("--gxx", default="xtensa-esp32-elf-g++")
+    parser.add_argument("--build-dir", type=pathlib.Path)
     parser.add_argument("--framework", type=pathlib.Path, default=DEFAULT_FRAMEWORK)
     parser.add_argument("--packages", type=pathlib.Path, default=DEFAULT_PACKAGES)
     parser.add_argument("--platform", type=pathlib.Path, default=DEFAULT_PLATFORM)
@@ -331,19 +337,22 @@ def main() -> None:
     parser.add_argument("--apache-license", type=pathlib.Path)
     parser.add_argument("--verbose-log", type=pathlib.Path, required=True)
     parser.add_argument("--output", type=pathlib.Path, default=PROJECT_DIR / "dist/wakebox-relinking-kit.tar.gz")
+    parser.add_argument("--skip-dist-sums", action="store_true")
     args = parser.parse_args()
 
+    if args.build_dir is None:
+        args.build_dir = PROJECT_DIR / ".pio/build" / args.env
     build_dir = require(args.build_dir, "PlatformIO build directory")
     framework = require(args.framework, "Arduino framework package")
     platform = resolve_platform(args.platform)
     args.platform = platform
     app_objects = require(build_dir / "src", "WakeBox application objects")
     require(build_dir / "firmware.map", "linker map")
-    lgpl_license = choose_lgpl(args.lgpl_license)
+    lgpl_license = choose_lgpl(args.lgpl_license, args.packages, args.toolchain)
     apache_license = choose_apache(args.apache_license, platform)
     verbose_log = require(args.verbose_log, "verbose PlatformIO build log")
-    link_command = extract_link_command(verbose_log)
-    metadata = package_metadata(args.packages)
+    link_command = extract_link_command(verbose_log, args.gxx, args.env)
+    metadata = package_metadata(args.packages, args.toolchain)
     metadata["platform-espressif32"] = json.loads(require(platform / "platform.json", "PlatformIO platform metadata").read_text())
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
@@ -357,9 +366,10 @@ def main() -> None:
         copy_path(require(PROJECT_DIR.parent / "LICENSE", "WakeBox MIT license"), stage / "licenses/WakeBox-MIT.txt")
         copy_path(lgpl_license, stage / "licenses/LGPL-2.1.txt")
         copy_path(apache_license, stage / "licenses/Apache-2.0.txt")
-        copy_path(require(PROJECT_DIR / ".pio/libdeps/esp32dev/ArduinoJson/LICENSE.txt", "ArduinoJson license"), stage / "licenses/ArduinoJson-MIT.txt")
-        copy_path(require(PROJECT_DIR / ".pio/libdeps/esp32dev/WakeOnLan/LICENSE", "WakeOnLan license"), stage / "licenses/WakeOnLan-MIT.txt")
-        toolchain_licenses = args.packages / "toolchain-xtensa-esp32/share/licenses/gcc"
+        libdeps_dir = PROJECT_DIR / ".pio/libdeps" / args.env
+        copy_path(require(libdeps_dir / "ArduinoJson/LICENSE.txt", "ArduinoJson license"), stage / "licenses/ArduinoJson-MIT.txt")
+        copy_path(require(libdeps_dir / "WakeOnLan/LICENSE", "WakeOnLan license"), stage / "licenses/WakeOnLan-MIT.txt")
+        toolchain_licenses = args.packages / args.toolchain / "share/licenses/gcc"
         copy_path(require(toolchain_licenses / "COPYING3", "GCC GPL-3.0 license"), stage / "licenses/toolchain/GCC-GPL-3.0.txt")
         copy_path(require(toolchain_licenses / "COPYING.RUNTIME", "GCC Runtime Library Exception"), stage / "licenses/toolchain/GCC-Runtime-Library-Exception.txt")
         download_sdk_licenses(stage / "licenses/sdk")
@@ -372,7 +382,7 @@ def main() -> None:
             copy_path(require(framework / relative, f"framework source {relative}"), stage / "source/arduino-esp32" / relative)
         for dependency in ("ArduinoJson", "WakeOnLan"):
             copy_path(
-                require(PROJECT_DIR / ".pio/libdeps/esp32dev" / dependency, f"dependency source {dependency}"),
+                require(libdeps_dir / dependency, f"dependency source {dependency}"),
                 stage / "source/dependencies" / dependency,
             )
 
@@ -387,33 +397,38 @@ def main() -> None:
         (stage / "build/firmware.map").write_text(
             sanitize_text(require(build_dir / "firmware.map", "build evidence firmware.map").read_text(errors="replace"), args)
         )
-        linker_archives = copy_sdk_linker_inputs(build_dir / "firmware.map", framework, stage / "linker-inputs/esp-idf")
-        for directory in ("lib", "dio_qspi"):
-            for path in sorted((framework / "tools/sdk/esp32" / directory).glob("*.a")):
-                relative = path.relative_to(framework / "tools/sdk/esp32")
+        linker_archives = copy_sdk_linker_inputs(build_dir / "firmware.map", framework, args.sdk_target, stage / "linker-inputs/esp-idf")
+        sdk_root = framework / "tools/sdk" / args.sdk_target
+        for directory in ("lib", "dio_qspi", "dio_opi", "qio_qspi", "qio_opi", "opi_opi"):
+            subdir = sdk_root / directory
+            if not subdir.exists():
+                continue
+            for path in sorted(subdir.glob("*.a")):
+                relative = path.relative_to(sdk_root)
                 copy_path(path, stage / "linker-inputs/esp-idf" / relative)
         (stage / "linker-inputs/esp-idf/ARCHIVES.txt").write_text("\n".join(linker_archives) + "\n")
-        command = portable_link_command(link_command, framework)
+        command = portable_link_command(link_command, framework, args.env, args.sdk_target)
         (stage / "LINK_COMMAND.txt").write_text(command + "\n")
         relink = stage / "relink.sh"
         relink.write_text(
             "#!/bin/sh\nset -eu\n"
-            "if ! command -v xtensa-esp32-elf-g++ >/dev/null 2>&1; then\n"
-            "  PATH=\"$HOME/.platformio/packages/toolchain-xtensa-esp32/bin:$PATH\"\n"
+            f"if ! command -v {args.gxx} >/dev/null 2>&1; then\n"
+            f"  PATH=\"$HOME/.platformio/packages/{args.toolchain}/bin:$PATH\"\n"
             "fi\n"
-            "command -v xtensa-esp32-elf-g++ >/dev/null 2>&1 || { "
-            "echo 'missing pinned xtensa-esp32-elf-g++ toolchain on PATH' >&2; exit 1; }\n"
+            f"command -v {args.gxx} >/dev/null 2>&1 || {{ "
+            f"echo 'missing pinned {args.gxx} toolchain on PATH' >&2; exit 1; }}\n"
             "mkdir -p relinked\n" + command + "\n"
         )
         relink.chmod(0o755)
-        for package_name in PACKAGE_NAMES:
+        package_names = tuple(args.toolchain if name == "toolchain-xtensa-esp32" else name for name in PACKAGE_NAMES)
+        for package_name in package_names:
             copy_path(args.packages / package_name / "package.json", stage / "metadata/packages" / f"{package_name}.json")
         copy_path(platform / "platform.json", stage / "metadata/packages/platform-espressif32.json")
         (stage / "metadata/packages.json").write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
         (stage / "metadata/installed-package-SHA256SUMS").write_text(
             "\n".join(
                 f"{row['sha256']}  {row['path']}"
-                for row in installed_package_manifest(args.packages, framework, platform)
+                for row in installed_package_manifest(args.packages, framework, platform, args.toolchain)
             )
             + "\n"
         )
@@ -424,17 +439,18 @@ def main() -> None:
         )
 
         deterministic_tar_gz(stage, args.output)
-    dist_files = sorted(
-        path for path in args.output.parent.iterdir()
-        if path.is_file() and (
-            path == args.output
-            or path.name == "manifest.json"
-            or path.name.startswith(f"wakebox-{version}-") and path.suffix == ".bin"
+    if not args.skip_dist_sums:
+        dist_files = sorted(
+            path for path in args.output.parent.iterdir()
+            if path.is_file() and (
+                path == args.output
+                or path.name == "manifest.json"
+                or path.name.startswith(f"wakebox-{version}-") and path.suffix == ".bin"
+            )
         )
-    )
-    (args.output.parent / "SHA256SUMS").write_text(
-        "".join(f"{sha256(path)}  {path.name}\n" for path in dist_files)
-    )
+        (args.output.parent / "SHA256SUMS").write_text(
+            "".join(f"{sha256(path)}  {path.name}\n" for path in dist_files)
+        )
     print(args.output)
 
 

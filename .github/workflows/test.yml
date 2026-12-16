@@ -6,7 +6,7 @@ on:
   pull_request:
 
 env:
-  WAKEBOX_VERSION: "0.5.0"
+  WAKEBOX_VERSION: "0.5.1"
 
 permissions:
   contents: read
@@ -20,30 +20,60 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install platformio==6.1.18
-      - name: Build firmware with portable debug paths
+      - name: Build firmware environments with portable debug paths
         run: |
           export PLATFORMIO_BUILD_FLAGS="-fdebug-prefix-map=$PWD=/wakebox -fdebug-prefix-map=$HOME/.platformio=/platformio -ffile-prefix-map=$PWD=/wakebox -ffile-prefix-map=$HOME/.platformio=/platformio"
-          if ! pio run --project-dir firmware --environment esp32dev --verbose > "$RUNNER_TEMP/firmware-build.log" 2>&1; then
-            cat "$RUNNER_TEMP/firmware-build.log"
-            exit 1
-          fi
+          for env_name in esp32dev esp32s3-cdc esp32s3-uart; do
+            echo "==> Building $env_name"
+            if ! pio run --project-dir firmware --environment "$env_name" --verbose > "$RUNNER_TEMP/firmware-$env_name.log" 2>&1; then
+              cat "$RUNNER_TEMP/firmware-$env_name.log"
+              exit 1
+            fi
+          done
       - name: Package firmware relinking materials
         run: |
-          python3 firmware/scripts/package_relinking_kit.py --verbose-log "$RUNNER_TEMP/firmware-build.log" --output "firmware/dist/wakebox-${WAKEBOX_VERSION}-relinking-kit.tar.gz"
+          mkdir -p "$RUNNER_TEMP/s3-relinking"
+          python3 firmware/scripts/package_relinking_kit.py \
+            --env esp32dev --sdk-target esp32 --toolchain toolchain-xtensa-esp32 --gxx xtensa-esp32-elf-g++ \
+            --verbose-log "$RUNNER_TEMP/firmware-esp32dev.log" \
+            --output "firmware/dist/wakebox-${WAKEBOX_VERSION}-relinking-kit.tar.gz"
+          for env_name in esp32s3-cdc esp32s3-uart; do
+            python3 firmware/scripts/package_relinking_kit.py \
+              --env "$env_name" --sdk-target esp32s3 --toolchain toolchain-xtensa-esp32s3 --gxx xtensa-esp32s3-elf-g++ \
+              --skip-dist-sums \
+              --verbose-log "$RUNNER_TEMP/firmware-${env_name}.log" \
+              --output "$RUNNER_TEMP/s3-relinking/wakebox-${WAKEBOX_VERSION}-${env_name}-relinking-kit.tar.gz"
+          done
       - name: Verify firmware checksums and relinking
         run: |
           (cd firmware/dist && sha256sum --check --quiet SHA256SUMS)
-          mkdir -p "$RUNNER_TEMP/firmware-relink"
-          tar -xzf "firmware/dist/wakebox-${WAKEBOX_VERSION}-relinking-kit.tar.gz" -C "$RUNNER_TEMP/firmware-relink"
-          export PATH="$HOME/.platformio/packages/toolchain-xtensa-esp32/bin:$PATH"
-          cd "$RUNNER_TEMP/firmware-relink/wakebox-relinking-kit"
-          sha256sum --check --quiet SHA256SUMS
-          ./relink.sh
-          cmp build/firmware.elf relinked/firmware.elf
+          verify_relink() {
+            kit="$1"
+            toolchain="$2"
+            dir="$RUNNER_TEMP/relink-$(basename "$kit" .tar.gz)"
+            mkdir -p "$dir"
+            tar -xzf "$kit" -C "$dir"
+            (
+              export PATH="$HOME/.platformio/packages/$toolchain/bin:$PATH"
+              cd "$dir/wakebox-relinking-kit"
+              sha256sum --check --quiet SHA256SUMS
+              ./relink.sh
+              cmp build/firmware.elf relinked/firmware.elf
+            )
+          }
+          verify_relink "firmware/dist/wakebox-${WAKEBOX_VERSION}-relinking-kit.tar.gz" toolchain-xtensa-esp32
+          verify_relink "$RUNNER_TEMP/s3-relinking/wakebox-${WAKEBOX_VERSION}-esp32s3-cdc-relinking-kit.tar.gz" toolchain-xtensa-esp32s3
+          verify_relink "$RUNNER_TEMP/s3-relinking/wakebox-${WAKEBOX_VERSION}-esp32s3-uart-relinking-kit.tar.gz" toolchain-xtensa-esp32s3
       - uses: actions/upload-artifact@v4
         with:
-          name: wakebox-esp32dev-${{ env.WAKEBOX_VERSION }}
+          name: wakebox-firmware-${{ env.WAKEBOX_VERSION }}
           path: firmware/dist/
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wakebox-esp32s3-relinking-${{ env.WAKEBOX_VERSION }}
+          path: ${{ runner.temp }}/s3-relinking/
           retention-days: 90
           if-no-files-found: error
 
@@ -86,7 +116,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: wakebox-esp32dev-${{ env.WAKEBOX_VERSION }}
+          name: wakebox-firmware-${{ env.WAKEBOX_VERSION }}
           path: relay/internal/ui/static/firmware
 
       - name: Cross-compile production binary

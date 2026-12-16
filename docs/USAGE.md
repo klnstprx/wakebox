@@ -62,12 +62,14 @@ by the browser installer, verify checksums, then run:
 
 ```sh
 esptool.py --chip esp32 --baud 460800 write_flash \
-  0x1000 wakebox-0.5.0-bootloader.bin \
-  0x8000 wakebox-0.5.0-partitions.bin \
-  0xe000 wakebox-0.5.0-boot-app0.bin \
-  0x10000 wakebox-0.5.0-firmware.bin
+  0x1000 wakebox-0.5.1-bootloader.bin \
+  0x8000 wakebox-0.5.1-partitions.bin \
+  0xe000 wakebox-0.5.1-boot-app0.bin \
+  0x10000 wakebox-0.5.1-firmware.bin
 ```
 
+For ESP32-S3 (`esp32s3-cdc` or `esp32s3-uart`, experimental 4 MB DIO layout),
+use `--chip esp32s3` and flash the bootloader at `0x0`.
 Add `erase_flash` before `write_flash` only for a deliberate full erase.
 
 ## Relay deployment

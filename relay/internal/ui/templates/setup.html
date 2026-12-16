@@ -11,7 +11,7 @@
   </div>
 
   <div data-mode-panel="new">
-    <p class="callout">Before you start: use a desktop browser with Web Serial, a USB data cable, and a classic ESP32 board. You also need 2.4 GHz Wi-Fi and your computer's MAC address with Wake-on-LAN enabled. <a href="/docs">Read the full guide</a>.</p>
+    <p class="callout">Before you start: use a desktop browser with Web Serial, a USB data cable, and a classic ESP32 board (tested) or ESP32-S3 (experimental). You also need 2.4 GHz Wi-Fi and your computer's MAC address with Wake-on-LAN enabled. <a href="/docs">Read the full guide</a>.</p>
 
     <div class="setup-stage" data-step="flash">
       <span class="setup-number">1</span>
@@ -19,7 +19,7 @@
         <h2>Flash firmware</h2>
         <p>Connect your ESP32 by USB and click <strong>Connect and install</strong>. On a first install, check <strong>Erase device</strong>.</p>
         <div class="setup-actions">
-          <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.5.0" data-installer="new">
+          <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.5.1" data-installer="new">
             <button slot="activate" type="button" class="btn btn-primary">Connect and install</button>
             <span slot="unsupported">Use a desktop browser with Web Serial (such as Chrome, Edge, or Firefox).</span>
           </esp-web-install-button>
@@ -57,7 +57,7 @@
   <div data-mode-panel="update" hidden>
     <p>Connect your ESP32 by USB and click <strong>Connect and install</strong>. Leave <strong>Erase device</strong> unchecked so your Wi-Fi, saved computers, and dashboard link stay intact.</p>
     <div class="setup-actions">
-      <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.5.0" data-installer="update">
+      <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.5.1" data-installer="update">
         <button slot="activate" type="button" class="btn btn-primary">Connect and install</button>
         <span slot="unsupported">Use a desktop browser with Web Serial (such as Chrome, Edge, or Firefox).</span>
       </esp-web-install-button>
@@ -89,12 +89,12 @@
   </div>
 
   <footer class="setup-footer">
-    <p class="setup-note">Firmware 0.5.0: <a href="/static/firmware/wakebox-0.5.0-relinking-kit.tar.gz">source and relinking materials</a> · <a href="/static/firmware/SHA256SUMS">checksums</a>. The Arduino framework is LGPL-2.1-or-later; its license is included in the archive.</p>
+    <p class="setup-note">Firmware 0.5.1: <a href="/static/firmware/wakebox-0.5.1-relinking-kit.tar.gz">ESP32 relinking materials</a> · <a href="https://github.com/klnstprx/wakebox/releases" rel="noopener">ESP32-S3 relinking materials &amp; releases</a> · <a href="/static/firmware/SHA256SUMS">checksums</a>. The Arduino framework is LGPL-2.1-or-later; its license is included in each archive.</p>
     <p class="setup-note">Installer: <a href="/static/ESP_WEB_TOOLS_DEPENDENCY_LICENSES.txt">licenses</a> · <a href="/static/esptool-v4.7.0-source.tar.gz">flasher stub source</a>.</p>
   </footer>
   <noscript>This setup page requires JavaScript and Web Serial.</noscript>
 </section>
 </main>
 <script type="module" src="/static/esp-web-tools.js"></script>
-<script src="/static/setup.js?v=20261216-setup5" defer></script>
+<script src="/static/setup.js?v=20261216-setup6" defer></script>
 {{end}}
