@@ -10,7 +10,7 @@
   <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/landing.css?v=20260916-2">
+  <link rel="stylesheet" href="/static/landing.css?v=20261216">
   <link rel="stylesheet" href="/static/setup-page.css?v=20261216">
 </head>
 <body>
@@ -18,9 +18,39 @@
   <header class="nav"><div class="wrap nav__inner">
     <a class="brand" href="/" aria-label="WakeBox home"><span class="brand__mark" aria-hidden="true">⏻</span><span class="brand__name">WakeBox</span></a>
     <nav class="nav__links" aria-label="Primary"><a href="/#how">Setup</a><a href="/docs">Docs</a><a href="/#funding">Hosting</a><a href="/#faq">Questions</a><a href="https://github.com/klnstprx/wakebox" rel="noopener">GitHub</a></nav>
-    <div class="nav__cta"><a class="btn btn--primary btn--sm" href="/setup">Set up your ESP32</a></div>
+    <div class="nav__cta">
+      <a class="btn btn--ghost btn--sm nav__docs-mobile" href="/docs">Docs</a>
+      <a class="btn btn--primary btn--sm" href="/setup">Set up your ESP32</a>
+    </div>
   </div></header>
   {{template "content" .}}
-  <footer class="footer"><div class="wrap footer__inner"><a class="brand" href="/">WakeBox</a><nav class="footer__cols" aria-label="Footer"><a href="/setup">Install or recover access</a><a href="/docs">Docs</a><a href="/#funding">Hosting</a><a href="/#faq">Questions</a><a href="https://github.com/klnstprx/wakebox" rel="noopener">GitHub</a><a href="/security">Security</a><a href="/privacy">Privacy</a>{{with site}}{{if .ContributeURL}}<a href="{{.ContributeURL}}" rel="noopener">Support hosting</a>{{end}}{{end}}</nav></div></footer>
+  <footer class="footer"><div class="wrap footer__inner">
+    <div>
+      <a class="brand" href="/"><span class="brand__mark" aria-hidden="true">⏻</span><span class="brand__name">WakeBox</span></a>
+      <p class="footer__tag">Open-source ESP32 Wake-on-LAN relay. One board covers every computer on your LAN.</p>
+    </div>
+    <nav class="footer__cols" aria-label="Footer">
+      <div class="footer__col">
+        <h4>Product</h4>
+        <a href="/setup">Set up your ESP32</a>
+        <a href="/docs">Documentation</a>
+        <a href="/docs#wol">Wake-on-LAN guide</a>
+        <a href="/#request-access">Request access</a>
+      </div>
+      <div class="footer__col">
+        <h4>Project</h4>
+        <a href="https://github.com/klnstprx/wakebox" rel="noopener">GitHub</a>
+        <a href="/docs#self-hosting">Self-hosting</a>
+        <a href="/#funding">Hosting</a>
+        {{with site}}{{if .ContributeURL}}<a href="{{.ContributeURL}}" rel="noopener">Support hosting</a>{{end}}{{end}}
+      </div>
+      <div class="footer__col">
+        <h4>Trust</h4>
+        <a href="/security">Security</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/#faq">Questions</a>
+      </div>
+    </nav>
+  </div></footer>
 </body>
 </html>{{end}}
