@@ -56,39 +56,47 @@ type CreateEnrollmentParams struct {
 }
 
 func (s *Store) CreateEnrollment(p CreateEnrollmentParams) (Enrollment, error) {
+	if p.Purpose != "register" && p.Purpose != "recover" {
+		return Enrollment{}, ErrEnrollmentConflict
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return Enrollment{}, err
 	}
 	defer tx.Rollback()
 
-	if err := cleanupEnrollmentsTx(tx, p.Now); err != nil {
-		return Enrollment{}, err
-	}
 	if e, err := getEnrollmentBySecretsTx(tx, p.OwnerSecretHash, p.SetupSecretHash, p.Purpose); err == nil {
-		if p.Purpose == "register" {
-			var matches int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM invites WHERE secret_hash=? AND reserved_enrollment_id=?`, p.InviteHash, e.ID).Scan(&matches); err != nil {
-				return Enrollment{}, err
+		active := (e.State == "pending" && p.Now.Before(e.ExpiresAt)) || (e.State == "completed" && p.Now.Before(e.ReceiptExpiresAt))
+		if active {
+			if p.Purpose == "register" {
+				var matches int
+				if err := tx.QueryRow(`SELECT COUNT(*) FROM invites WHERE secret_hash=? AND reserved_enrollment_id=?`, p.InviteHash, e.ID).Scan(&matches); err != nil {
+					return Enrollment{}, err
+				}
+				if matches != 1 {
+					return Enrollment{}, ErrInviteInvalid
+				}
 			}
-			if matches != 1 {
-				return Enrollment{}, ErrInviteInvalid
-			}
+			return e, nil
 		}
-		return e, tx.Commit()
 	} else if !errors.Is(err, ErrNotFound) {
 		return Enrollment{}, err
 	}
 
-	if p.Purpose == "register" && !p.RegistrationEnabled {
-		return Enrollment{}, ErrEnrollmentDisabled
-	}
-	if p.Purpose != "register" && p.Purpose != "recover" {
-		return Enrollment{}, ErrEnrollmentConflict
-	}
 	if p.Purpose == "register" {
-		if err := checkInviteTx(tx, p.InviteHash, p.Now); err != nil {
+		if !p.RegistrationEnabled {
+			return Enrollment{}, ErrEnrollmentDisabled
+		}
+		// Check invite validity before any writes so invalid-invite floods never
+		// acquire a SQLite write lock. Leave reserved_enrollment_id unchecked
+		// here so cleanupEnrollmentsTx below can still release an expired hold.
+		var eligible int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM invites WHERE secret_hash=? AND used_at IS NULL AND revoked_at IS NULL AND expires_at>?`, p.InviteHash, p.Now).Scan(&eligible); err != nil {
 			return Enrollment{}, err
+		}
+		if eligible != 1 {
+			return Enrollment{}, ErrInviteInvalid
 		}
 	}
 
@@ -98,6 +106,15 @@ func (s *Store) CreateEnrollment(p CreateEnrollmentParams) (Enrollment, error) {
 	}
 	if recent >= p.Limits.CreationsPerIPHour {
 		return Enrollment{}, ErrRateLimited
+	}
+
+	if err := cleanupEnrollmentsTx(tx, p.Now); err != nil {
+		return Enrollment{}, err
+	}
+	if p.Purpose == "register" {
+		if err := checkInviteTx(tx, p.InviteHash, p.Now); err != nil {
+			return Enrollment{}, err
+		}
 	}
 
 	var pending, receipts int

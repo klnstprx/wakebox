@@ -5,7 +5,7 @@ go 1.26.3
 toolchain go1.26.12
 
 require (
-	github.com/go-chi/chi/v5 v5.3.0
+	github.com/go-chi/chi/v5 v5.4.0
 	github.com/mattn/go-isatty v0.0.22
 	github.com/rs/zerolog v1.35.1
 	golang.org/x/time v0.15.0

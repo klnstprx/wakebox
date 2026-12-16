@@ -156,3 +156,65 @@ func TestAnonymousRecoveryCannotFillRegistrationPool(t *testing.T) {
 		t.Fatalf("recovery blocked invited registration: %v", err)
 	}
 }
+
+func TestInvalidInviteDoesNotWriteOrCleanup(t *testing.T) {
+	s, err := store.New(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now().UTC()
+	limits := store.DefaultEnrollmentLimits()
+	if err = s.InsertInvite("valid-invite", now, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	first := store.CreateEnrollmentParams{
+		ID:                  "expired-pending",
+		Purpose:             "register",
+		InviteHash:          "valid-invite",
+		OwnerSecretHash:     "owner1",
+		SetupSecretHash:     "setup1",
+		ClientIP:            "one",
+		Now:                 now,
+		ExpiresAt:           now.Add(time.Minute),
+		RegistrationEnabled: true,
+		Limits:              limits,
+	}
+	if _, err = s.CreateEnrollment(first); err != nil {
+		t.Fatal(err)
+	}
+
+	later := now.Add(2 * time.Minute)
+	bogus := store.CreateEnrollmentParams{
+		ID:                  "bogus",
+		Purpose:             "register",
+		InviteHash:          "no-such-invite",
+		OwnerSecretHash:     "owner-bogus",
+		SetupSecretHash:     "setup-bogus",
+		ClientIP:            "attacker",
+		Now:                 later,
+		ExpiresAt:           later.Add(time.Minute),
+		RegistrationEnabled: true,
+		Limits:              limits,
+	}
+	if _, err = s.CreateEnrollment(bogus); !errors.Is(err, store.ErrInviteInvalid) {
+		t.Fatalf("expected ErrInviteInvalid, got %v", err)
+	}
+
+	// An invalid invite must not trigger cleanupEnrollmentsTx, so the expired
+	// pending enrollment row still exists (ErrEnrollmentExpired, not ErrNotFound).
+	if _, err = s.GetEnrollmentForOwner(first.ID, first.OwnerSecretHash, later); !errors.Is(err, store.ErrEnrollmentExpired) {
+		t.Fatalf("expired enrollment cleaned up by invalid invite: %v", err)
+	}
+
+	// A valid invite later releases the expired reservation via cleanup and succeeds.
+	reused := first
+	reused.ID = "reused"
+	reused.OwnerSecretHash = "owner2"
+	reused.SetupSecretHash = "setup2"
+	reused.Now = later
+	reused.ExpiresAt = later.Add(time.Minute)
+	if _, err = s.CreateEnrollment(reused); err != nil {
+		t.Fatalf("valid invite failed after invalid invite attempt: %v", err)
+	}
+}
