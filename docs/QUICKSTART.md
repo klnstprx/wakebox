@@ -69,8 +69,8 @@ computer turned on. If it doesn't wake, see the
 
 ## Later
 
-Wi-Fi changes, access recovery and settings-preserving updates are implemented
-and covered by automated tests, but are still being verified on real boards.
+Wi-Fi changes, access recovery, and settings-preserving USB updates are verified
+on the tested `esp32dev` board (`ESP32-D0WD-V3 / CP2102`).
 Keep your dashboard link saved before trying them.
 
 - **Change Wi-Fi or recover a lost link:** hold the board's BOOT button for ten

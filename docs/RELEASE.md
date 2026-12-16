@@ -1,20 +1,18 @@
 # Public release
 
-Updated: 2026-12-16. Candidate: 0.5.0. The repository is still private.
-Source publication and opening hosted enrollment are separate decisions. Keep
-hosted registration invite-only while finishing the physical verification and
-operational work below.
+Updated: 2026-12-16. Candidate: 0.5.0.
+Keep hosted registration invite-only while onboarding early pilot users.
 
 ## Verification record
 
 | Area | Evidence | Remaining work |
 | --- | --- | --- |
 | Relay | Full and race-enabled tests, `go vet`, enrollment isolation, credential rejection, retry/recovery and capacity acceptance tests pass | Confirm the final pushed commit in CI |
-| Dependency audit | Pinned Go 1.26.8 vulnerability check reports no reachable vulnerabilities | Repeat in CI; a Windows-only `x/sys` module advisory does not affect the Linux relay |
-| Hardware | Browser enrollment, USB setup details, Wi-Fi scanning, captured magic packet, local and off-LAN PC wake confirmed | Physical recovery, Wi-Fi change, interrupted enrollment/power loss, settings-preserving USB update, and two-board isolation |
-| Repository | Current source scan found no credentials; isolated Git rewrite preserved trees/topology and removed personal email metadata | Commit final changes, repeat scan/rewrite, then push rewritten history |
-| Distribution | Project MIT license, bundled web asset notices, relay dependency license archive and firmware relinking package | Verify the exact CI artifacts before publishing a release |
-| Hosted operations | Invite gating, TLS trusted by the firmware, resource limits, daily backups with off-host NAS copies, and restore drills from local and off-host copies pass | Explicit log retention and a complete privacy notice before external onboarding |
+| Dependency audit | Pinned Go 1.26.12 vulnerability check reports no reachable vulnerabilities | Repeat on every CI run |
+| Hardware | Browser enrollment, USB pairing handoff, Wi-Fi scanning, captured magic packet, local and off-LAN PC wake, Wi-Fi change, USB auto-recovery, interrupted enrollment/power loss, settings-preserving USB update, and two-board isolation all pass on 0.5.0 (`ESP32-D0WD-V3 / CP2102`, `Firefox 161.0.1`) | External tester walkthrough |
+| Repository | Current source scan found no credentials; all commit metadata uses the configured GitHub noreply address | None |
+| Distribution | Project MIT license, bundled web asset notices, relay dependency license archive and verified firmware relinking package | Publish v0.5.0 prerelease from green CI artifacts |
+| Hosted operations | Invite gating, TLS trusted by the firmware, resource limits, 14-day journal retention, `/privacy` notice, GitHub Sponsors contribution link, daily backups with off-host NAS copies, and restore drills pass | Pilot feedback and monthly cost review |
 
 The full hardware record is in [USAGE.md](USAGE.md). These are observations,
 not a claim that every board or PC is supported.

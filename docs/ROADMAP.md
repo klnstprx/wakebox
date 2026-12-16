@@ -1,8 +1,9 @@
 # DIY release roadmap
 
-Updated: 2026-11-07. Status: invite-only hosted pilot is deployed; browser
-enrollment and an off-LAN Linux PC wake are confirmed. Remaining physical recovery,
-Wi-Fi changes, and two-board isolation are pending.
+Updated: 2026-12-16. Status: invite-only hosted pilot is deployed on 0.5.0; all
+listed board checks (USB pairing, off-LAN wake, Wi-Fi change, USB auto-recovery,
+power-loss interruption, settings-preserving USB update, and two-board isolation)
+are verified on ESP32-D0WD-V3 / CP2102. Ready for external pilot invites.
 
 This is the active roadmap. [DESIGN.md](DESIGN.md) defines product decisions;
 [ARCHITECTURE.md](ARCHITECTURE.md) records current behavior and the transition.
@@ -48,12 +49,13 @@ only an ID. Recovery and retries have explicit, tested outcomes.
 
 Depends on the enrollment contract from Phase 1.
 
-- [ ] Validate named boards starting from the existing `esp32dev` configuration.
+- [x] Validate named boards starting from the existing `esp32dev` configuration.
   Record USB interface, flash requirements, BOOT/reset behavior, LED differences,
   and tested platform/browser combinations. Decision (2026-11-07): list only the
   tested ESP32-D0WD-V3 / CP210x `esp32dev` board; other boards are community
-  contributions (README "Other boards"). Remaining: the physical checks in
-  RELEASE.md.
+  contributions (README "Other boards"). All checks in [RELEASE.md](RELEASE.md)
+  passed on 2026-12-16 with `ESP32-D0WD-V3 / CP2102` (`10c4:ea60`) and Firefox
+  161.0.1 (aarch64).
 - [x] Build versioned credential-free images, checksums, and build instructions
   in CI. Publication waits for physical verification.
   Choose/add a permissive firmware/relay license and review bundled dependency
@@ -113,11 +115,11 @@ does not mean unrestricted registration should immediately open.
 - [x] Verify live TLS/proxy configuration, secret redaction, and the rate-limited
   contact form used to request an invite. The live `/security` page directs
   private reports through that form; `security.txt` points to the page.
-- [ ] Review log retention and publish a complete privacy notice. The relay
+- [x] Review log retention and publish a complete privacy notice. The relay
   serves `/privacy` (software facts plus an operator section from
-  `WAKEBOX_OPERATOR_NOTICE`); the hosted draft is `deploy/privacy-operator.html`
-  with 14-day journal retention (`deploy/journald-retention.conf`). Remaining:
-  fill in the operator's details, apply the journal limit, deploy.
+  `WAKEBOX_OPERATOR_NOTICE`); the hosted notice is `deploy/privacy-operator.html`
+  with 14-day journal retention (`deploy/journald-retention.conf`), deployed on
+  2026-11-17.
 - [x] Enable daily scheduled SQLite backups with seven-day local retention and
   perform a restore drill. The newest backup was decompressed into an isolated
   database, passed SQLite integrity checks, and served successfully from the
@@ -136,10 +138,10 @@ does not mean unrestricted registration should immediately open.
   defaults stay as pilot values. Fixed on the way: long-polls could fill the
   shared request budget at ~290 boards, a full rate-limit table locked out new
   clients for hours, and `WAKEBOX_MAX_BOOKMARKS` was ignored by the CLI.
-- [ ] Add an optional contribution link without gating wakes or creating product
+- [x] Add an optional contribution link without gating wakes or creating product
   accounts. Choose the provider before publishing the privacy copy. Implemented
-  as `WAKEBOX_CONTRIBUTE_URL` (footer, hosting section, privacy notice);
-  remaining: choose the provider and set the URL.
+  as `WAKEBOX_CONTRIBUTE_URL` (footer, hosting section, privacy notice) and
+  configured with GitHub Sponsors (`deploy/relay-privacy.conf`).
 - [ ] Invite a small group with their own supported boards. Collect voluntary
   setup feedback, off-LAN wake results, repeat-use feedback, and support time.
 - [ ] Record monthly hosting, backup/domain costs, net contributions, and

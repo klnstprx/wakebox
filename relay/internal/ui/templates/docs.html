@@ -119,6 +119,7 @@
         </thead>
         <tbody>
           <tr><td>Browser cannot open USB port</td><td>Use a USB data cable (not charge-only), close any serial monitor or installer dialog, and use HTTPS in a desktop browser with Web Serial.</td></tr>
+          <tr><td><code>Invalid head of packet (0x0)</code> or flash fails mid-way</td><td>Unplug and replug the USB cable to flush the serial chip, then retry. If <strong>Erase device</strong> was unchecked, your Wi-Fi and saved settings stay intact.</td></tr>
           <tr><td>Board not in setup mode / timeout</td><td>Hold <strong>BOOT</strong> for 10 seconds and release it, then retry.</td></tr>
           <tr><td>Dashboard says Offline</td><td>Confirm the board has continuous USB power, is within 2.4 GHz Wi-Fi range, and shows the 2-second heartbeat LED flash.</td></tr>
           <tr><td>Delivered, but PC stays asleep</td><td>Check the wired MAC address, BIOS ErP/Deep Sleep, OS WoL settings, and guest Wi-Fi/VLAN isolation. On Linux, test packet arrival while awake with <code>sudo tcpdump -ni &lt;iface&gt; udp port 9</code> (expect 3 packets per wake).</td></tr>

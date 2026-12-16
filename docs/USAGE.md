@@ -1,6 +1,6 @@
 # Setup, recovery, and deployment
 
-Updated: 2026-11-07. New users should start with [QUICKSTART.md](QUICKSTART.md);
+Updated: 2026-12-16. New users should start with [QUICKSTART.md](QUICKSTART.md);
 this page is the operator and recovery reference.
 
 ## Browser setup
@@ -163,41 +163,37 @@ binary, so the embedded manifest paths resolve without another asset host.
 
 ## Hardware/browser verification record
 
-Automated status on 2026-10-05: relay tests, `go test -race ./...` and
-`go vet ./...` pass; `esp32dev` firmware 0.4.3
-compiles and packages successfully with PlatformIO 6.1.18 and Espressif platform
-6.10.0.
+Automated status on 2026-12-16: relay tests, `go test -race ./...`,
+`go vet ./...`, and `govulncheck` pass on Go 1.26.12; `esp32dev` firmware 0.5.0
+compiles, passes checksum verification, and passes ELF relinking in CI with
+PlatformIO 6.1.18 and Espressif platform 6.10.0.
 
-Physical status on 2026-09-16: the user's board identifies as ESP32-D0WD-V3,
-revision 3, 4 MB flash, with a CP210x USB bridge (10c4:ea60). Retail board model
-is unknown. Browser flashing of 0.4.0 completed, but setup-details retrieval
-failed. Firmware 0.4.1 was then flashed over USB and passed three consecutive
-reset/reconnect/setup-command checks on that board. Each returned active setup
-and hotspot credentials. The browser retry/error checks use simulated serial
-hardware. The user subsequently confirmed successful browser setup/enrollment
-and obtained a private dashboard. On 2026-10-05 the user also confirmed that a
-Linux PC captured the magic packet correctly and woke successfully on the same
-LAN. The user then confirmed that wake also worked with the browser on a
-different network.
+Physical status on 2026-12-16: the user's boards identify as ESP32-D0WD-V3,
+revision 3, 4 MB flash, with a CP210x USB bridge (10c4:ea60, CP2102). Retail
+board model is unknown. All physical checks for 0.5.0 passed against the live
+relay at `wakebox.tech` using Firefox 161.0.1 (aarch64), while the first
+ESP32-D0WD-V3 board (`WB-9e807418e53a3630`) stayed online waking a Linux
+desktop.
 
 | Check | Board / browser | Result |
 |---|---|---|
-| Browser installation, protected AP and enrollment | ESP32-D0WD-V3 / CP210x, user's desktop browser | user confirmed setup completed and private dashboard available; exact browser version not recorded |
-| USB setup details survive reset/reconnect | ESP32-D0WD-V3 / CP210x, direct serial | passed three times on 0.4.1; user subsequently confirmed browser setup worked |
+| Browser installation, protected AP and enrollment | ESP32-D0WD-V3 / CP2102 (`10c4:ea60`), Firefox 161.0.1 (aarch64), firmware 0.5.0 | 2026-12-16: browser flash, USB pairing handoff, and protected portal setup completed |
+| USB setup details survive reset/reconnect | ESP32-D0WD-V3 / CP210x, direct serial | passed three times on 0.4.1; confirmed again in browser on 0.5.0 |
 | Captive portal Wi-Fi scan after restart | Second ESP32-D0WD-V3 board, firmware 0.4.3 | 2026-10-03: six networks detected on each of two restarts; browser picker test preserves typed fields and selection |
-| Interrupted enrollment and power loss | pending | not run |
-| Normal USB update preserves settings | pending | not run |
-| Two clean boards use identical image | pending | not run |
-| Wake packet capture and target wake | Linux PC, same LAN; user-reported | 2026-10-05: magic packet captured correctly and PC woke |
+| Interrupted enrollment and power loss | Second ESP32-D0WD-V3 / CP2102 (`10c4:ea60`), Firefox 161.0.1 (aarch64), firmware 0.5.0 | 2026-12-16: unplugged right after portal submit, replugged, and reloaded setup tab; completed once without a second invite (`WB-62c803fd36b46939`) and delivered a 102-byte WoL packet on UDP port 9 |
+| Normal USB update preserves settings | Second ESP32-D0WD-V3 / CP2102 (`10c4:ea60`), Firefox 161.0.1 (aarch64), firmware 0.5.0 | 2026-12-16: first flash hit `Invalid head of packet (0x0)`; unplug/replug and non-erase retry succeeded with Wi-Fi, targets, and dashboard link preserved, followed by a 200 wake |
+| Two clean boards use identical image | Two ESP32-D0WD-V3 boards (`WB-9e807418e53a3630` and `WB-62c803fd36b46939`) | 2026-12-16: both boards stayed online independently with isolated dashboards and target lists |
+| Wake packet capture and target wake | Linux PC, same LAN; user-reported + macOS UDP :9 capture | 2026-10-05: magic packet captured and PC woke; 2026-12-16: 102-byte magic packet captured on UDP port 9 |
 | Off-LAN wake | Linux PC; user-reported | 2026-10-05: wake confirmed from a different network |
-| Wi-Fi change preserves dashboard | pending | not run |
-| Lost-link recovery preserves targets and revokes old access | pending | not run |
+| Wi-Fi change preserves dashboard | Second ESP32-D0WD-V3 / CP2102 (`10c4:ea60`), Firefox 161.0.1 (aarch64), firmware 0.5.0 | 2026-12-16: held BOOT 10s, changed Wi-Fi under Recover / Wi-Fi, kept original dashboard link and target, confirmed 200 wake |
+| Lost-link recovery preserves targets and revokes old access | Second ESP32-D0WD-V3 / CP2102 (`10c4:ea60`), Firefox 161.0.1 (aarch64), firmware 0.5.0 | 2026-12-16: held BOOT 10s, USB auto-recovery finished in 9s onto saved Wi-Fi, old link returned 404, replacement link kept target and delivered 200 wake |
 
 ## Troubleshooting
 
 | Symptom | Action |
 |---|---|
 | Browser cannot open serial | Use a secure context, close serial monitors and the installer dialog, then retry |
+| `Invalid head of packet (0x0)` during flash | Unplug and replug the USB cable to flush the serial chip, then retry; non-erase updates keep saved Wi-Fi and settings |
 | Setup-details timeout | Reset the board, confirm it is in the setup window, and retry the port |
 | Portal rejects setup code | Create a fresh code on the same HTTPS relay and choose the matching register/recover action |
 | Setup window expired | Hold BOOT for ten seconds and release |
