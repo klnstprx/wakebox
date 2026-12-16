@@ -390,6 +390,8 @@ def main() -> None:
             copy_path(path, stage / "application-objects" / path.name)
         for path in sorted(build_dir.rglob("*.a")):
             copy_path(path, stage / "linker-inputs/platformio-build" / path.relative_to(build_dir))
+        for path in sorted(build_dir.rglob("*.ld")):
+            copy_path(path, stage / "linker-inputs/platformio-build" / path.relative_to(build_dir))
         for path in sorted(app_objects.glob("*.o")):
             copy_path(path, stage / "linker-inputs/platformio-build/src" / path.name)
         for filename in ("firmware.elf", "partitions.bin"):
@@ -403,9 +405,10 @@ def main() -> None:
             subdir = sdk_root / directory
             if not subdir.exists():
                 continue
-            for path in sorted(subdir.glob("*.a")):
-                relative = path.relative_to(sdk_root)
-                copy_path(path, stage / "linker-inputs/esp-idf" / relative)
+            for pattern in ("*.a", "*.ld"):
+                for path in sorted(subdir.rglob(pattern)):
+                    relative = path.relative_to(sdk_root)
+                    copy_path(path, stage / "linker-inputs/esp-idf" / relative)
         (stage / "linker-inputs/esp-idf/ARCHIVES.txt").write_text("\n".join(linker_archives) + "\n")
         command = portable_link_command(link_command, framework, args.env, args.sdk_target)
         (stage / "LINK_COMMAND.txt").write_text(command + "\n")
