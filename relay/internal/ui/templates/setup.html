@@ -3,49 +3,98 @@
 <section class="card setup" data-setup-app>
   <p><a href="/">← About WakeBox</a></p>
   <h1>Set up your WakeBox</h1>
-  <p>New registrations need an invite. <a href="/#request-access">Request access</a> before flashing. Updates and recovery don't need a new invite.</p>
-  <label for="invite-code">Invite code (new registrations only)</label>
-  <input id="invite-code" data-invite-code type="text" maxlength="100" autocomplete="off" spellcheck="false">
-  <p class="callout">Before you start: use desktop Chrome or Edge, a USB data cable, and a classic ESP32 board. You'll need 2.4 GHz Wi-Fi and your target computer's MAC address, with Wake-on-LAN enabled. <a href="/#requirements">Check the requirements</a>.</p>
-  <p class="step-hint">Install over USB, then configure Wi-Fi in the board's local portal.</p>
-  <div class="setup-stage"><span class="setup-number">1</span><div>
-    <h2>Install firmware</h2>
-    <p>Connect a classic ESP32 development board by USB. A first install should erase the board; later installs preserve settings by default.</p>
-    <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.4.3">
-      <button slot="activate" type="button" class="btn btn-primary">Connect and install</button>
-      <span slot="unsupported">Use Chrome or Edge on a desktop computer with Web Serial.</span>
-    </esp-web-install-button>
-    <p class="setup-note">Close the install dialog before reading setup details.</p>
-    <p class="setup-note">Firmware 0.4.3: <a href="/static/firmware/wakebox-0.4.3-relinking-kit.tar.gz">source and relinking materials</a> · <a href="/static/firmware/SHA256SUMS">checksums</a>. The Arduino framework is LGPL-2.1-or-later; its license is included in the archive.</p>
-    <p class="setup-note">Installer: <a href="/static/ESP_WEB_TOOLS_DEPENDENCY_LICENSES.txt">licenses</a> · <a href="/static/esptool-v4.7.0-source.tar.gz">flasher stub source</a>.</p>
-  </div></div>
-  <div class="setup-stage"><span class="setup-number">2</span><div>
-    <h2>Read setup details</h2>
-    <p>This opens a new USB connection and asks the board for its current setup network. Serial output stays in this browser.</p>
-    <button type="button" class="btn btn-primary" data-read-setup>Read setup details</button>
-    <div class="setup-result" data-serial-result aria-live="polite"></div>
-  </div></div>
-  <div class="setup-stage"><span class="setup-number">3</span><div>
-    <h2>Register or recover access</h2>
-    <p>Registration creates a new private dashboard. Recovery preserves targets and Wi-Fi credentials, and revokes every previous dashboard link and polling token.</p>
+
+  <div class="setup-tabs" role="tablist" aria-label="Setup mode">
+    <button type="button" class="setup-tab" role="tab" data-mode-tab="new" aria-selected="true">New board</button>
+    <button type="button" class="setup-tab" role="tab" data-mode-tab="update" aria-selected="false">Update firmware</button>
+    <button type="button" class="setup-tab" role="tab" data-mode-tab="recover" aria-selected="false">Recover / Wi-Fi</button>
+  </div>
+
+  <div data-mode-panel="new">
+    <p class="callout">Before you start: use a desktop browser with Web Serial, a USB data cable, and a classic ESP32 board. You also need 2.4 GHz Wi-Fi and your computer's MAC address with Wake-on-LAN enabled. <a href="/#requirements">Check requirements</a>.</p>
+
+    <div class="setup-stage" data-step="flash">
+      <span class="setup-number">1</span>
+      <div>
+        <h2>Flash firmware</h2>
+        <p>Connect your ESP32 by USB and click <strong>Connect and install</strong>. On a first install, check <strong>Erase device</strong>.</p>
+        <div class="setup-actions">
+          <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.5.0" data-installer="new">
+            <button slot="activate" type="button" class="btn btn-primary">Connect and install</button>
+            <span slot="unsupported">Use a desktop browser with Web Serial (such as Chrome, Edge, or Firefox).</span>
+          </esp-web-install-button>
+          <button type="button" class="btn-link" data-skip-flash>Already flashed? Skip to step 2</button>
+        </div>
+        <div class="setup-result" data-flash-status aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="setup-stage" data-step="pair">
+      <span class="setup-number">2</span>
+      <div>
+        <h2>Pair with this relay</h2>
+        <p>New registrations need an invite. <a href="/#request-access">Request access</a> if you do not have one yet.</p>
+        <label for="invite-code">Invite code</label>
+        <input id="invite-code" data-invite-code type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Paste your invite code">
+        <div class="setup-actions setup-actions--spaced">
+          <button type="button" class="btn btn-primary" data-pair-board>Pair this board</button>
+        </div>
+        <div class="setup-result" data-pair-status aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="setup-stage setup-stage--muted" data-step="wifi">
+      <span class="setup-number">3</span>
+      <div>
+        <h2>Connect to your home Wi-Fi</h2>
+        <p data-wifi-placeholder>Complete step 2 to get your board's temporary Wi-Fi network and password.</p>
+        <div class="setup-result" data-wifi-handoff aria-live="polite"></div>
+        <div class="setup-result" data-enrollment-result aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+
+  <div data-mode-panel="update" hidden>
+    <p>Connect your ESP32 by USB and click <strong>Connect and install</strong>. Leave <strong>Erase device</strong> unchecked so your Wi-Fi, saved computers, and dashboard link stay intact.</p>
     <div class="setup-actions">
-      <button type="button" class="btn btn-primary" data-enroll="register">Register this board</button>
-      <button type="button" class="btn btn-ghost" data-show-recovery>Recover access</button>
+      <esp-web-install-button manifest="/static/firmware/manifest.json?v=0.5.0" data-installer="update">
+        <button slot="activate" type="button" class="btn btn-primary">Connect and install</button>
+        <span slot="unsupported">Use a desktop browser with Web Serial (such as Chrome, Edge, or Firefox).</span>
+      </esp-web-install-button>
     </div>
-    <div class="recovery-confirm" data-recovery-confirm hidden>
-      <label><input type="checkbox" data-revoke-confirm> I understand that all old dashboard links will stop working.</label>
-      <button type="button" class="btn btn-primary" data-enroll="recover" disabled>Create recovery code</button>
+    <div class="setup-result" data-update-status aria-live="polite"></div>
+  </div>
+
+  <div data-mode-panel="recover" hidden>
+    <p class="callout">For both actions below, first connect the board by USB, hold <strong>BOOT</strong> for 10 seconds, and release it. Neither action requires a new invite.</p>
+
+    <div class="setup-card-group">
+      <div class="setup-subcard">
+        <h2>Change Wi-Fi</h2>
+        <p>Keeps your existing dashboard link and saved computers.</p>
+        <button type="button" class="btn btn-primary" data-show-wifi>Show board Wi-Fi details</button>
+        <div class="setup-result" data-wifi-only-result aria-live="polite"></div>
+      </div>
+
+      <div class="setup-subcard">
+        <h2>Recover a lost dashboard link</h2>
+        <p>Keeps your saved computers and Wi-Fi, creates one new dashboard link, and revokes every previous link.</p>
+        <div class="recovery-confirm">
+          <label><input type="checkbox" data-revoke-confirm> I understand that all old dashboard links will stop working.</label>
+          <button type="button" class="btn btn-primary" data-enroll="recover" disabled>Recover access</button>
+        </div>
+        <div class="setup-result" data-recover-result aria-live="polite"></div>
+      </div>
     </div>
-    <div class="setup-result" data-enrollment-result aria-live="polite"></div>
-  </div></div>
-  <div class="setup-stage"><span class="setup-number">4</span><div>
-    <h2>Finish on the board</h2>
-    <p>Join the protected WakeBox Wi-Fi network shown above, open <strong>http://192.168.4.1/</strong>, enter home Wi-Fi details, and paste the full setup code starting with <strong>WB1.</strong> Use the code from step 3, not your invite code.</p>
-    <p class="callout callout--warn">Keep this tab open until you save the dashboard link. Closing it loses the owner secret and may require physical recovery.</p>
-  </div></div>
+  </div>
+
+  <footer class="setup-footer">
+    <p class="setup-note">Firmware 0.5.0: <a href="/static/firmware/wakebox-0.5.0-relinking-kit.tar.gz">source and relinking materials</a> · <a href="/static/firmware/SHA256SUMS">checksums</a>. The Arduino framework is LGPL-2.1-or-later; its license is included in the archive.</p>
+    <p class="setup-note">Installer: <a href="/static/ESP_WEB_TOOLS_DEPENDENCY_LICENSES.txt">licenses</a> · <a href="/static/esptool-v4.7.0-source.tar.gz">flasher stub source</a>.</p>
+  </footer>
   <noscript>This setup page requires JavaScript and Web Serial.</noscript>
 </section>
 </main>
 <script type="module" src="/static/esp-web-tools.js"></script>
-<script src="/static/setup.js?v=20260916-setup4" defer></script>
+<script src="/static/setup.js?v=20261216-setup5" defer></script>
 {{end}}
