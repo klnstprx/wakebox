@@ -8,6 +8,8 @@
 
 #include <cstring>
 #include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 #include "enrollment.h"
 #include "led.h"
@@ -49,6 +51,14 @@ static bool initialScanPending = true;
 enum class SetupState : uint8_t { Normal, Active, Waiting };
 static std::atomic<SetupState> setupState{SetupState::Normal};
 
+enum class SerialReqKind : uint8_t { None, Info, SetupCode };
+static SemaphoreHandle_t serialMu = nullptr;
+static SemaphoreHandle_t serialDoneSem = nullptr;
+static SerialReqKind pendingSerialReq = SerialReqKind::None;
+static String pendingSerialPayload;
+static String serialReplyJson;
+static unsigned long pendingAutoRestartAt = 0;
+
 static const char PAGE_HEAD[] =
     "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
     "<meta name=color-scheme content='light dark'><title>WakeBox setup</title><style>"
@@ -59,7 +69,7 @@ static const char PAGE_HEAD[] =
     "h1,h2{margin:.2em 0}.m{color:var(--m)}label{display:block;margin:14px 0 5px;font-weight:650}"
     "input,textarea,select{width:100%;padding:11px;border:1px solid var(--d);border-radius:8px;background:var(--b);color:var(--t);font:inherit}"
     "textarea{min-height:105px}button{margin-top:16px;padding:11px 16px;border:0;border-radius:8px;background:var(--a);color:#fff;font-weight:700}"
-    "form+form{margin-top:26px;padding-top:20px;border-top:1px solid var(--d)}.e{color:#d64545;font-weight:650}</style></head><body><main class=c>";
+    "form+form{margin-top:26px;padding-top:20px;border-top:1px solid var(--d)}.e{color:#d64545;font-weight:650}.ok{color:#1d9f5a;font-weight:650}</style></head><body><main class=c>";
 
 String apSsid() {
   uint64_t mac = ESP.getEfuseMac();
@@ -221,11 +231,18 @@ static void handleRoot() {
     if (cooldown) body += "<p class=m data-scan-cooldown>Scanning or waiting between scans. <noscript><a href='/'>Refresh this page</a> before entering setup details to rescan.</noscript></p>";
   }
   if (!prefs::enrolled()) {
-    body += "<h2>Register this board</h2><p>Enter Wi-Fi details and paste the registration code from the original browser tab.</p><form method=post action=/save>";
-    body += hidden("register") + wifiFields(true);
-    body += "<label>Setup code</label><textarea name=setup_code required></textarea><button>Save and register</button></form>";
+    if (prefs::hasPendingEnrollment() && prefs::pendingEnrollment().purpose == "register") {
+      body += "<h2>Connect to your Wi-Fi</h2><p class=ok>Pairing code received over USB. Choose your 2.4 GHz home Wi-Fi below to finish setup.</p><form method=post action=/save>";
+      body += hidden("register") + wifiFields(true);
+      body += "<details><summary>Enter a pairing code manually</summary><label>Pairing code (starts with WB1.)</label><textarea name=setup_code></textarea></details>";
+      body += "<button>Connect and finish</button></form>";
+    } else {
+      body += "<h2>Register this board</h2><p>Enter Wi-Fi details and paste the pairing code from the setup page.</p><form method=post action=/save>";
+      body += hidden("register") + wifiFields(true);
+      body += "<label>Pairing code (starts with WB1.)</label><textarea name=setup_code required></textarea><button>Save and register</button></form>";
+    }
     if (!prefs::recoverySecret().isEmpty()) {
-      body += "<p class=m>A previous registration may have completed without a response. Use Recover access in the original browser tab if registration cannot finish.</p>";
+      body += "<p class=m>A previous registration may have completed without a response. Use Recover access in the setup page if registration cannot finish.</p>";
     }
   } else {
     body += "<h2>Change Wi-Fi</h2><p>This keeps dashboard access and device credentials.</p><form method=post action=/save>";
@@ -247,6 +264,83 @@ static void connectingPage() {
   server.send(200, "text/html", String(PAGE_HEAD) + "<meta http-equiv=refresh content='2;url=/status'><h1>Connecting…</h1><p>Keep this page open while the board checks Wi-Fi and saves setup.</p></main></body></html>");
 }
 
+static bool applySetupCode(const String& rawInput, const String& expectedAction,
+                           bool requireConfirm, bool confirmed, String& errOut,
+                           String& purposeOut, String& deviceIdOut, String& enrollmentIdOut) {
+  String rawCode = rawInput;
+  rawCode.trim();
+  if (!rawCode.startsWith("WB1.")) {
+    errOut = "Use the pairing code beginning WB1. from the relay setup page. An invite code will not work here.";
+    return false;
+  }
+  enrollment::SetupCode code;
+  if (!enrollment::parseSetupCode(rawCode, code)) {
+    errOut = "That setup code is incomplete or invalid. Copy the full code beginning WB1. from the relay setup page and try again.";
+    return false;
+  }
+  if (!expectedAction.isEmpty() && code.purpose != expectedAction) {
+    errOut = expectedAction == "register"
+        ? "This is a recovery setup code. Create a registration setup code in the relay setup page."
+        : "This is a registration setup code. Create a recovery setup code in the relay setup page.";
+    return false;
+  }
+  if (code.purpose == "register" && prefs::enrolled()) {
+    errOut = "This board is already registered. Use recovery.";
+    return false;
+  }
+  if (code.purpose == "recover") {
+    if (requireConfirm && !confirmed) {
+      errOut = "Confirm that old access will be revoked.";
+      return false;
+    }
+    if (prefs::recoverySecret().isEmpty()) {
+      errOut = "This board has no recovery credentials. A full erase requires new registration and recreating targets.";
+      return false;
+    }
+  }
+
+  if (prefs::hasPendingEnrollment()) {
+    prefs::PendingEnrollment current = prefs::pendingEnrollment();
+    if (current.enrollmentId == code.enrollmentId) {
+      if (current.purpose != code.purpose || current.relayOrigin != code.relayOrigin || current.setupSecret != code.setupSecret) {
+        errOut = "This enrollment ID has different setup details. Create a new setup code in the relay setup page.";
+        return false;
+      }
+      // Keep the original proposed credentials: the relay retries must use
+      // the same polling token and recovery secret to stay idempotent.
+      purposeOut = current.purpose;
+      deviceIdOut = current.deviceId;
+      enrollmentIdOut = current.enrollmentId;
+      return true;
+    }
+    if (!(current.purpose == "register" && code.purpose == "recover")) {
+      errOut = "A different enrollment is already pending. Finish it before creating another.";
+      return false;
+    }
+    prefs::PendingEnrollment pending = enrollment::proposed(code);
+    if (pending.deviceId.isEmpty() || pending.recoverySecret.isEmpty()) {
+      errOut = "Recovery credentials are incomplete.";
+      return false;
+    }
+    prefs::replacePendingForRecovery(pending);
+    purposeOut = pending.purpose;
+    deviceIdOut = pending.deviceId;
+    enrollmentIdOut = pending.enrollmentId;
+    return true;
+  }
+
+  prefs::PendingEnrollment pending = enrollment::proposed(code);
+  if (pending.deviceId.isEmpty() || pending.recoverySecret.isEmpty()) {
+    errOut = "Recovery credentials are incomplete.";
+    return false;
+  }
+  prefs::savePendingEnrollment(pending);
+  purposeOut = pending.purpose;
+  deviceIdOut = pending.deviceId;
+  enrollmentIdOut = pending.enrollmentId;
+  return true;
+}
+
 static void handleSave() {
   if (!validHostAndToken()) { server.send(403, "text/plain", "forbidden"); return; }
   String action = server.arg("action");
@@ -263,37 +357,30 @@ static void handleSave() {
   if (ssid.length() > 32 || pass.length() > 63) { errorPage("The Wi-Fi network name or password is too long."); return; }
 
   if (action != "wifi") {
-    String rawCode = server.arg("setup_code"); rawCode.trim();
-    if (!rawCode.startsWith("WB1.")) {
-      errorPage("Use the setup code beginning WB1. from Register this board on the relay setup page. An invite code will not work here.");
+    String rawCode = server.arg("setup_code");
+    rawCode.trim();
+    if (action == "recover" && server.arg("confirm") != "yes") {
+      errorPage("Confirm that old access will be revoked.");
       return;
     }
-    enrollment::SetupCode code;
-    if (!enrollment::parseSetupCode(rawCode, code)) { errorPage("That setup code is incomplete or invalid. Copy the full code beginning WB1. from the relay setup page and try again."); return; }
-    if (code.purpose != action) {
-      errorPage(action == "register" ? "This is a recovery setup code. Create a Register this board setup code in the relay setup page." : "This is a registration setup code. Create a Recover access setup code in the relay setup page.");
-      return;
-    }
-    if (action == "register" && prefs::enrolled()) { errorPage("This board is already registered. Use recovery."); return; }
-    if (action == "recover" && server.arg("confirm") != "yes") { errorPage("Confirm that old access will be revoked."); return; }
-    if (action == "recover" && prefs::recoverySecret().isEmpty()) { errorPage("This board has no recovery credentials. A full erase requires new registration and recreating targets."); return; }
-
-    if (prefs::hasPendingEnrollment()) {
-      prefs::PendingEnrollment current = prefs::pendingEnrollment();
-      if (current.enrollmentId == code.enrollmentId) {
-        if (current.purpose != code.purpose || current.relayOrigin != code.relayOrigin || current.setupSecret != code.setupSecret) { errorPage("This enrollment ID has different setup details. Create a new setup code in the relay setup page."); return; }
-        // Keep the original proposed credentials: the relay retries must use
-        // the same polling token and recovery secret to stay idempotent.
+    if (rawCode.isEmpty()) {
+      if (prefs::hasPendingEnrollment() && prefs::pendingEnrollment().purpose == action) {
+        if (action == "recover" && prefs::recoverySecret().isEmpty()) {
+          errorPage("This board has no recovery credentials. A full erase requires new registration and recreating targets.");
+          return;
+        }
       } else {
-        if (!(current.purpose == "register" && action == "recover")) { errorPage("A different enrollment is already pending. Finish it before creating another."); return; }
-        prefs::PendingEnrollment pending = enrollment::proposed(code);
-        if (pending.deviceId.isEmpty() || pending.recoverySecret.isEmpty()) { errorPage("Recovery credentials are incomplete."); return; }
-        prefs::replacePendingForRecovery(pending);
+        errorPage(action == "register"
+            ? "Pair the board on the setup page first, or paste the pairing code starting with WB1."
+            : "Paste the recovery setup code starting with WB1. from the setup page.");
+        return;
       }
     } else {
-      prefs::PendingEnrollment pending = enrollment::proposed(code);
-      if (pending.deviceId.isEmpty() || pending.recoverySecret.isEmpty()) { errorPage("Recovery credentials are incomplete."); return; }
-      prefs::savePendingEnrollment(pending);
+      String err, purpose, devId, enrId;
+      if (!applySetupCode(rawCode, action, action == "recover", server.arg("confirm") == "yes", err, purpose, devId, enrId)) {
+        errorPage(err);
+        return;
+      }
     }
   }
 
@@ -317,8 +404,91 @@ static void pollJoin() {
   if (millis() - joinStarted > JOIN_TIMEOUT_MS) { WiFi.disconnect(); joinState = Join::Failed; setLedMode(LedMode::ApMode); }
 }
 
+void init() {
+  if (!serialMu) serialMu = xSemaphoreCreateMutex();
+  if (!serialDoneSem) serialDoneSem = xSemaphoreCreateBinary();
+}
+
+static bool dispatchSerialRequest(SerialReqKind kind, const String& payload, String& replyOut) {
+  if (!serialMu || !serialDoneSem) return false;
+  if (xSemaphoreTake(serialMu, pdMS_TO_TICKS(1500)) != pdTRUE) return false;
+  while (xSemaphoreTake(serialDoneSem, 0) == pdTRUE) {}
+  pendingSerialReq = kind;
+  pendingSerialPayload = payload;
+  serialReplyJson = "";
+  xSemaphoreGive(serialMu);
+
+  bool done = xSemaphoreTake(serialDoneSem, pdMS_TO_TICKS(1500)) == pdTRUE;
+  if (xSemaphoreTake(serialMu, pdMS_TO_TICKS(500)) == pdTRUE) {
+    if (done) replyOut = serialReplyJson;
+    if (pendingSerialReq != SerialReqKind::None) {
+      pendingSerialReq = SerialReqKind::None;
+      pendingSerialPayload = "";
+    }
+    xSemaphoreGive(serialMu);
+  }
+  return done && !replyOut.isEmpty();
+}
+
+static void processSerialRequest() {
+  if (!serialMu || !serialDoneSem) return;
+  if (xSemaphoreTake(serialMu, 0) != pdTRUE) return;
+  SerialReqKind kind = pendingSerialReq;
+  String payload = pendingSerialPayload;
+  if (kind == SerialReqKind::None) {
+    xSemaphoreGive(serialMu);
+    return;
+  }
+  pendingSerialReq = SerialReqKind::None;
+  pendingSerialPayload = "";
+  xSemaphoreGive(serialMu);
+
+  StaticJsonDocument<512> resp;
+  if (kind == SerialReqKind::Info) {
+    bool hasPending = prefs::hasPendingEnrollment();
+    String devId = prefs::deviceId();
+    if (!devId.isEmpty()) setupDeviceId = devId;
+    resp["version"] = 1;
+    resp["firmware_version"] = WAKEBOX_VERSION;
+    resp["setup_state"] = "active";
+    resp["hotspot_ssid"] = apSsid();
+    resp["hotspot_password"] = hotspotPassword;
+    resp["portal_address"] = "http://192.168.4.1/";
+    resp["device_id"] = setupDeviceId;
+    resp["enrolled"] = prefs::enrolled();
+    resp["has_pending"] = hasPending;
+    resp["pending_enrollment_id"] = hasPending ? prefs::pendingEnrollment().enrollmentId : "";
+    resp["has_wifi"] = !prefs::wifiSsid().isEmpty();
+  } else if (kind == SerialReqKind::SetupCode) {
+    String err, purpose, devId, enrId;
+    bool ok = applySetupCode(payload, "", false, true, err, purpose, devId, enrId);
+    resp["version"] = 1;
+    resp["cmd"] = "setup_code";
+    resp["ok"] = ok;
+    if (ok) {
+      if (!devId.isEmpty()) setupDeviceId = devId;
+      bool autoRestarting = (purpose == "recover" && !prefs::wifiSsid().isEmpty());
+      if (autoRestarting) pendingAutoRestartAt = millis() + 600;
+      resp["purpose"] = purpose;
+      resp["enrollment_id"] = enrId;
+      resp["device_id"] = devId;
+      resp["auto_restarting"] = autoRestarting;
+    } else {
+      resp["error"] = err;
+    }
+  }
+
+  String out;
+  serializeJson(resp, out);
+  if (xSemaphoreTake(serialMu, pdMS_TO_TICKS(500)) == pdTRUE) {
+    serialReplyJson = out;
+    xSemaphoreGive(serialMu);
+  }
+  xSemaphoreGive(serialDoneSem);
+}
+
 void handleSerial() {
-  static char command[49];
+  static char command[640];
   static size_t commandLength = 0;
   static bool discardCommand = false;
 
@@ -335,15 +505,32 @@ void handleSerial() {
     if (!discardCommand && strcmp(command, "WB_SETUP_INFO") == 0) {
       SetupState state = setupState;
       if (state == SetupState::Active) {
-        // Password and SSID are generated before this state is published and
-        // are unchanged for the remainder of the portal session.
-        Serial.printf("\n{\"version\":1,\"firmware_version\":\"%s\",\"setup_state\":\"active\",\"hotspot_ssid\":\"%s\",\"hotspot_password\":\"%s\",\"portal_address\":\"http://192.168.4.1/\",\"device_id\":\"%s\"}\n",
-                      WAKEBOX_VERSION, apSsid().c_str(), hotspotPassword.c_str(), setupDeviceId.c_str());
+        String reply;
+        if (dispatchSerialRequest(SerialReqKind::Info, "", reply)) {
+          Serial.printf("\n%s\n", reply.c_str());
+        } else {
+          Serial.printf("\n{\"version\":1,\"firmware_version\":\"%s\",\"setup_state\":\"active\",\"hotspot_ssid\":\"%s\",\"hotspot_password\":\"%s\",\"portal_address\":\"http://192.168.4.1/\",\"device_id\":\"%s\"}\n",
+                        WAKEBOX_VERSION, apSsid().c_str(), hotspotPassword.c_str(), setupDeviceId.c_str());
+        }
       } else if (state == SetupState::Waiting) {
         Serial.printf("\n{\"version\":1,\"firmware_version\":\"%s\",\"setup_state\":\"waiting\"}\n", WAKEBOX_VERSION);
       } else {
         Serial.printf("\n{\"version\":1,\"firmware_version\":\"%s\",\"setup_state\":\"normal\"}\n", WAKEBOX_VERSION);
       }
+    } else if (!discardCommand && strncmp(command, "WB_SETUP_CODE ", 14) == 0) {
+      SetupState state = setupState;
+      if (state != SetupState::Active) {
+        Serial.println("\n{\"version\":1,\"cmd\":\"setup_code\",\"ok\":false,\"error\":\"setup_not_active\"}");
+      } else {
+        String reply;
+        if (dispatchSerialRequest(SerialReqKind::SetupCode, String(command + 14), reply)) {
+          Serial.printf("\n%s\n", reply.c_str());
+        } else {
+          Serial.println("\n{\"version\":1,\"cmd\":\"setup_code\",\"ok\":false,\"error\":\"timeout\"}");
+        }
+      }
+    } else if (discardCommand && strncmp(command, "WB_SETUP_CODE", 13) == 0) {
+      Serial.println("\n{\"version\":1,\"cmd\":\"setup_code\",\"ok\":false,\"error\":\"command_too_long\"}");
     }
     commandLength = 0;
     discardCommand = false;
@@ -375,6 +562,12 @@ void setWaiting() { setupState = SetupState::Waiting; }
   setupState = SetupState::Active;
   for (;;) {
     dns.processNextRequest(); server.handleClient(); pollScan(); pollJoin();
+    processSerialRequest();
+    if (pendingAutoRestartAt != 0 && (long)(millis() - pendingAutoRestartAt) >= 0) {
+      prefs::clearSetupRequest();
+      Serial.flush();
+      ESP.restart();
+    }
     if (initialScanPending && millis() - setupStarted >= 500) {
       initialScanPending = false; startScan();
     } else if (scanFailed && scansStarted < 3 && millis() - lastScanStarted >= RESCAN_INTERVAL_MS && joinState != Join::Connecting) {

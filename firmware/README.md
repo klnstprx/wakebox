@@ -1,9 +1,9 @@
 # Firmware
 
 Credential-free Arduino firmware for the classic ESP32 `esp32dev` PlatformIO
-target. Version 0.4.3 implements the protected captive portal, versioned active
-and pending NVS records, self-service enrollment/recovery, authenticated relay
-polling, and WoL broadcast.
+target. Version 0.5.0 implements the protected captive portal, USB pairing
+code handoff, versioned active and pending NVS records, self-service
+enrollment/recovery, authenticated relay polling, and WoL broadcast.
 
 ## Build
 
@@ -32,9 +32,12 @@ recovery credentials.
 
 A clean board starts a protected 30-minute setup AP. Send `WB_SETUP_INFO` over a
 115200-baud serial connection to receive one JSON line with response version,
-firmware version, setup state, and, while the AP is active, its SSID/password
-and portal address. AP credentials appear only while setup is active and are
-not printed in normal logs or returned for normal and waiting states.
+firmware version, setup state, and, while the AP is active, its SSID/password,
+portal address, and enrollment/Wi-Fi state. Send `WB_SETUP_CODE WB1....` while
+the AP is active to store a registration or recovery pairing code over USB so
+the user does not need to paste it in the captive portal. AP credentials appear
+only while setup is active and are not printed in normal logs or returned for
+normal and waiting states.
 
 Portal POSTs require the AP IP Host and a random form token. Setup codes must be
 version 1, purpose `register` or `recover`, and carry an HTTPS origin. Firmware

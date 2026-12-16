@@ -256,14 +256,25 @@ def copy_sdk_linker_inputs(build_map: pathlib.Path, framework: pathlib.Path, des
     return copied
 
 
-def write_release_notes(root: pathlib.Path, args: argparse.Namespace, metadata: dict[str, object]) -> None:
+def read_wakebox_version(project_dir: pathlib.Path) -> str:
+    ini = require(project_dir / "platformio.ini", "PlatformIO configuration").read_text()
+    match = re.search(r"^\s*custom_wakebox_version\s*=\s*([^\s#]+)", ini, re.MULTILINE)
+    if not match:
+        raise SystemExit("missing custom_wakebox_version in firmware/platformio.ini")
+    return match.group(1)
+
+
+def write_release_notes(
+    root: pathlib.Path, args: argparse.Namespace, metadata: dict[str, object], version: str
+) -> None:
     (root / "README.md").write_text(
         "# WakeBox firmware relinking kit\n\n"
         "This kit was generated from a local PlatformIO build. It contains the WakeBox "
         "application source and objects, the Arduino-ESP32 source files available in "
         "the installed framework package, package checksums, build evidence, and license notices.\n\n"
         "It contains the exact application objects, built Arduino/dependency archives, "
-        "ESP-IDF SDK archives, linker scripts, and final link command from WakeBox 0.4.3. "
+        "ESP-IDF SDK archives, linker scripts, and final link command from WakeBox "
+        f"{version}. "
         "Run `./relink.sh`; a successful run creates `relinked/firmware.elf`.\n\n"
         "The script uses `xtensa-esp32-elf-g++` from `PATH`; when PlatformIO is installed "
         "in its default location it also checks "
@@ -406,7 +417,8 @@ def main() -> None:
             )
             + "\n"
         )
-        write_release_notes(stage, args, metadata)
+        version = read_wakebox_version(PROJECT_DIR)
+        write_release_notes(stage, args, metadata, version)
         (stage / "SHA256SUMS").write_text(
             "\n".join(f"{row['sha256']}  {row['path']}" for row in tree_manifest(stage) if row["path"] != "SHA256SUMS") + "\n"
         )
@@ -417,7 +429,7 @@ def main() -> None:
         if path.is_file() and (
             path == args.output
             or path.name == "manifest.json"
-            or path.name.startswith("wakebox-0.4.3-") and path.suffix == ".bin"
+            or path.name.startswith(f"wakebox-{version}-") and path.suffix == ".bin"
         )
     )
     (args.output.parent / "SHA256SUMS").write_text(
