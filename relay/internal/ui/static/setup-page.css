@@ -66,8 +66,26 @@
   .setup-copy button { justify-self: start; }
 }
 
-/* Prose lists on text pages (privacy notice): match paragraph styling. */
-.setup-page .prose ul { margin: .8rem 0; padding-left: 1.25rem; color: var(--text-dim); }
-.setup-page .prose li { list-style: disc; margin: .35rem 0; }
-.setup-page .prose li a { color: var(--accent-2); text-decoration: underline; text-underline-offset: .2em; }
+/* Prose lists and documentation blocks on /privacy, /security, and /docs. */
+.setup-page--wide { max-width: 900px; }
+.setup-page .prose h2 { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .setup-page .prose h3 { font-size: 1rem; margin: 1.4rem 0 .4rem; }
+.setup-page .prose ul, .setup-page .prose ol { margin: .8rem 0; padding-left: 1.35rem; color: var(--text-dim); }
+.setup-page .prose li { margin: .35rem 0; }
+.setup-page .prose ul li { list-style: disc; }
+.setup-page .prose ol li { list-style: decimal; }
+.setup-page .prose li a { color: var(--accent-2); text-decoration: underline; text-underline-offset: .2em; }
+.setup-page .prose strong { color: var(--text); }
+.setup-page .prose code { font-family: var(--mono); font-size: .86em; padding: .12rem .35rem; border-radius: var(--r-sm); background: var(--ink); color: var(--text); }
+.setup-page .prose pre { margin: .9rem 0; padding: .9rem 1rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--ink); overflow-x: auto; }
+.setup-page .prose pre code { padding: 0; background: none; font-size: .85rem; }
+
+.docs-toc { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.25rem 0 .5rem; }
+.docs-toc a { padding: .38rem .75rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel); color: var(--text-dim); font-size: .88rem; text-decoration: none; }
+.docs-toc a:hover { color: var(--text); border-color: var(--text-faint); }
+
+.table-wrap { overflow-x: auto; margin: .9rem 0; }
+.setup-page .prose table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.setup-page .prose th, .setup-page .prose td { text-align: left; padding: .6rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.setup-page .prose th { color: var(--text); font-weight: 600; border-bottom-color: var(--line-2); }
+.setup-page .prose td { color: var(--text-dim); }

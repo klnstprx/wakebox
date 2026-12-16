@@ -9,7 +9,7 @@
           <p class="lede">WakeBox runs on an ESP32 connected to your home Wi-Fi. Open your dashboard to send a Wake-on-LAN packet to your PC or server.</p>
           <a class="btn btn--primary" href="#request-access">Request access</a>
           <p>Registration is invite-only. <a class="link-arrow" href="/setup">Already have a code? Set up your ESP32 →</a></p>
-          <p class="trust mono">Browser installation · No account required · USB updates</p>
+          <p class="trust mono">Browser installation · No account required · Open source (MIT)</p>
           <p class="muted">Already connected? Open the private dashboard link you saved during setup.</p>
         </div>
         <div class="hero__demo"><div class="wake-card">
@@ -25,7 +25,7 @@
       </div>
     </section>
     <section class="section" id="how"><div class="wrap">
-      <header class="section__head"><span class="kicker mono">01 / setup</span><h2>Setup</h2><p class="section__lede">Set up over USB, then leave the ESP32 powered on at home. No port forwarding is needed for the relay connection.</p></header>
+      <header class="section__head"><span class="kicker mono">01 / setup</span><h2>Setup</h2><p class="section__lede">Set up over USB, then leave the ESP32 powered on at home. No port forwarding is needed for the relay connection. <a class="link-arrow" href="/docs">Read the full guide →</a></p></header>
       <ol class="steps">
         <li class="step"><span class="step__n mono">1</span><h3>Flash and pair over USB</h3><p>Connect your ESP32 with a USB data cable. Open setup in a desktop browser with Web Serial, install the firmware, and pair the board using your invite code.</p></li>
         <li class="step"><span class="step__n mono">2</span><h3>Connect it to home Wi-Fi</h3><p>Join the board's temporary Wi-Fi using the password shown in setup, open its local page, and enter your home 2.4 GHz Wi-Fi credentials.</p></li>
@@ -38,7 +38,7 @@
         <article class="card"><h3>For your ESP32</h3><ul class="ticklist"><li>A classic ESP32 development board matching the esp32dev build. Named board verification is still in progress; other ESP32 variants are not covered.</li><li>A USB data cable and a desktop browser with Web Serial for setup.</li><li>2.4 GHz Wi-Fi and continuous USB power, including when your computer is off.</li></ul></article>
         <article class="card"><h3>For your computer</h3><ul class="ticklist"><li>Wake-on-LAN support enabled in the BIOS and operating system.</li><li>The MAC address of the network interface used for waking.</li><li>The same LAN broadcast domain as the ESP32. Guest Wi-Fi or network isolation can block wake packets.</li></ul></article>
       </div>
-      <p class="aside">Whether a computer wakes from sleep or shutdown depends on its hardware and settings. Test your target before relying on remote access.</p>
+      <p class="aside">Whether a computer wakes from sleep or shutdown depends on its hardware and settings. See the <a href="/docs#wol">Wake-on-LAN setup guide</a> to prepare BIOS and OS settings before relying on remote access.</p>
     </div></section>
     <section class="section" id="privacy"><div class="wrap two-col">
       <div class="two-col__text"><span class="kicker mono">03 / access</span><h2>Dashboard access</h2><p>Save the private link you receive during setup. You use it to open your dashboard; there is no account or password.</p><p class="muted">Anyone with the link can wake computers and edit targets. Keep it private.</p></div>
@@ -48,7 +48,7 @@
       <header class="section__head"><span class="kicker mono">04 / hosting</span><h2>Hosting</h2></header>
       <div class="cards-2">
         <article class="card"><h3>Free during the pilot</h3><p>The hosted relay is free and invite-only during the pilot.{{with site}}{{if .ContributeURL}} If it's useful to you, you can <a href="{{.ContributeURL}}" rel="noopener">help cover hosting costs</a>; it's optional and never required.{{else}} Payments are not enabled.{{end}}{{end}}</p><p>Capacity is limited. Pricing may change after the pilot.</p><a class="link-arrow" href="#request-access">Request access →</a></article>
-        <article class="card"><h3>Self-hosting</h3><p>You can run your own relay. It needs a public HTTPS address and a Let's Encrypt certificate. The <a href="https://github.com/klnstprx/wakebox/blob/main/docs/SELF-HOSTING.md" rel="noopener">self-hosting guide</a> covers installation, HTTPS, backups and updates; using it with a board is not yet tested.</p></article>
+        <article class="card"><h3>Self-hosting &amp; source</h3><p>You can inspect the firmware and relay or run your own instance. Self-hosting requires a public HTTPS address with a Let's Encrypt certificate. Read the <a href="/docs#self-hosting">self-hosting overview</a> or browse the <a href="https://github.com/klnstprx/wakebox" rel="noopener">GitHub repository</a>.</p></article>
       </div>
     </div></section>
     <section class="section" id="request-access"><div class="wrap faq-wrap">

@@ -1,0 +1,135 @@
+{{define "content"}}
+<main id="main" class="setup-page setup-page--wide wrap">
+  <section class="card setup prose">
+    <p><a href="/">← About WakeBox</a></p>
+    <h1>WakeBox Documentation</h1>
+    <p>Everything needed to flash an ESP32, configure Wake-on-LAN on your computer, recover lost access, or run your own relay. Source code and issue tracking live on <a href="https://github.com/klnstprx/wakebox" rel="noopener">GitHub</a>.</p>
+
+    <nav class="docs-toc" aria-label="Documentation sections">
+      <a href="#how-it-works">How it works</a>
+      <a href="#hardware">Hardware &amp; LEDs</a>
+      <a href="#setup-recovery">Setup &amp; recovery</a>
+      <a href="#wol">Wake-on-LAN guide</a>
+      <a href="#troubleshooting">Troubleshooting</a>
+      <a href="#self-hosting">Self-hosting</a>
+    </nav>
+
+    <h2 id="how-it-works">How it works</h2>
+    <p>An ESP32 on your home 2.4 GHz Wi-Fi keeps an outbound HTTPS long-poll open to the relay (25-second cycle). Because the board initiates the connection from inside your home network, you do not need router port forwarding or dynamic DNS.</p>
+    <p>When you press Wake on your private dashboard, the relay hands the target MAC address to your board on that open connection. The board broadcasts three Wake-on-LAN magic packets to your LAN subnet broadcast address on UDP port 9.</p>
+    <ul>
+      <li><strong>One board covers the whole LAN:</strong> add as many computers as you want on the same network (up to 32 targets on the hosted pilot). A second ESP32 is only needed for a second physical network.</li>
+      <li><strong>What dashboard status means:</strong> <em>Online</em> means the ESP32 checked in recently. <em>Delivered to your WakeBox</em> means the board picked up the request to send the magic packet. A 202 response (<em>Your WakeBox didn't respond</em>) means the board did not dequeue it in time.</li>
+      <li><strong>What WakeBox cannot verify:</strong> neither the board nor the relay knows whether the target computer actually powered on or finished booting.</li>
+    </ul>
+
+    <h2 id="hardware">Supported hardware and LED status</h2>
+    <ul>
+      <li><strong>Tested board:</strong> classic ESP32 development board matching the <code>esp32dev</code> target (ESP32-D0WD-V3, 4 MB flash, CP210x USB bridge). Other classic ESP32 boards may work, though ESP32-S2, S3, and C3 chips need a separate build.</li>
+      <li><strong>Power:</strong> plug the board into a wall USB adapter or an always-on router USB port. A USB port on the PC itself usually loses power when the PC turns off.</li>
+      <li><strong>Wi-Fi:</strong> 2.4 GHz only (ESP32 radios do not support 5 GHz).</li>
+      <li><strong>Manual download mode (some dev boards):</strong> if flashing fails to connect or serial shows garbage right after upload, hold <strong>BOOT</strong>, tap <strong>EN</strong>, and release <strong>BOOT</strong> to enter download mode, then tap <strong>EN</strong> once after flashing completes.</li>
+    </ul>
+
+    <h3>Onboard LED patterns (GPIO 2)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Pattern</th><th>Meaning</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Slow blink (once per second)</td><td>Setup portal is active (<code>WakeBox-...</code> hotspot is open for 30 minutes).</td></tr>
+          <tr><td>Fast blink (5 times per second)</td><td>Connecting to Wi-Fi, syncing NTP clock, or finishing relay pairing.</td></tr>
+          <tr><td>Short flash every 2 seconds</td><td>Heartbeat: connected to Wi-Fi and polling the relay (or setup window timed out on an unconfigured board).</td></tr>
+          <tr><td>Quick 3-flash burst</td><td>Sending Wake-on-LAN magic packets on the LAN.</td></tr>
+          <tr><td>1 second rapid blink, 2 second pause</td><td>Wi-Fi credentials failed on first connection; board is clearing them and returning to setup mode.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="setup-recovery">Setup, updates, and recovery</h2>
+    <p>Open <a href="/setup">/setup</a> in a desktop browser that supports Web Serial (such as Chrome, Edge, or Firefox 161+) with a USB data cable.</p>
+    <ol>
+      <li><strong>Flash firmware:</strong> on a first install, check <strong>Erase device</strong>. Click <strong>Done</strong> when flashing finishes.</li>
+      <li><strong>Pair with the relay:</strong> enter your invite code and click <strong>Pair this board</strong>. Setup reads the board's temporary hotspot credentials and sends the relay pairing token directly over USB.</li>
+      <li><strong>Connect to home Wi-Fi:</strong> join the temporary <code>WakeBox-...</code> Wi-Fi, open <code>http://192.168.4.1/</code>, choose your 2.4 GHz network, and enter its password. Your Wi-Fi password never leaves the board.</li>
+      <li><strong>Save your dashboard link:</strong> switch back to your normal Wi-Fi. The setup tab displays your private <code>/d/...</code> URL. Bookmark it or use <strong>Add to Home Screen</strong> on mobile. There is no login or password, so treat that link like a password.</li>
+    </ol>
+
+    <h3>Updating firmware over USB</h3>
+    <p>Switch to the <strong>Update firmware</strong> tab on <a href="/setup">/setup</a> and install with <strong>Erase device</strong> left unchecked. Your Wi-Fi credentials, saved computers, recovery secret, and dashboard link remain intact.</p>
+
+    <h3>Changing Wi-Fi or recovering a lost link</h3>
+    <p>Hold the board's <strong>BOOT</strong> button for 10 seconds and release it to reopen the 30-minute setup window without erasing saved credentials. Then open <a href="/setup">/setup</a> under <strong>Recover / Wi-Fi</strong>:</p>
+    <ul>
+      <li><strong>Change Wi-Fi:</strong> click <strong>Show board Wi-Fi details</strong>, join the temporary network, and save the new Wi-Fi at <code>http://192.168.4.1/</code>. Existing dashboard links and targets keep working.</li>
+      <li><strong>Recover a lost dashboard link:</strong> confirm revocation and click <strong>Recover access</strong>. The board receives the recovery token over USB and automatically restarts onto its saved Wi-Fi to finish recovery. Saved computers stay intact, and every previous dashboard link immediately returns 404.</li>
+      <li><strong>Full erase warning:</strong> erasing flash deletes the board's recovery secret. Afterward it must be registered as a new board with an invite and targets re-added.</li>
+    </ul>
+
+    <h3>Command-line flashing fallback</h3>
+    <p>If you prefer flashing outside the browser, download the four binary parts and <code>SHA256SUMS</code> from the <a href="https://github.com/klnstprx/wakebox/releases" rel="noopener">GitHub release</a>, verify checksums, and run:</p>
+    <pre><code>esptool.py --chip esp32 --baud 460800 write_flash \
+  0x1000 wakebox-0.5.0-bootloader.bin \
+  0x8000 wakebox-0.5.0-partitions.bin \
+  0xe000 wakebox-0.5.0-boot-app0.bin \
+  0x10000 wakebox-0.5.0-firmware.bin</code></pre>
+    <p>Add <code>esptool.py --chip esp32 erase_flash</code> beforehand only for a clean first install or deliberate reset.</p>
+
+    <h2 id="wol">Preparing a computer for Wake-on-LAN</h2>
+    <p>WakeBox sends standard magic packets, so the target computer must be configured once to listen for them.</p>
+    <ul>
+      <li><strong>Use wired Ethernet:</strong> Wake-on-LAN over Wi-Fi rarely works reliably. Connect the target machine by Ethernet to the same router or switch as the ESP32's Wi-Fi (no guest isolation or separate VLANs).</li>
+      <li><strong>Keep standby power on:</strong> do not cut mains power with a switched power strip.</li>
+    </ul>
+
+    <h3>1. BIOS / UEFI settings</h3>
+    <p>Open firmware setup at boot (usually <code>Del</code>, <code>F2</code>, or <code>F10</code>):</p>
+    <ul>
+      <li><strong>Enable:</strong> "Wake on LAN", "Power On By PCI-E", "Resume by PCI-E device", or "Wake from onboard LAN".</li>
+      <li><strong>Disable:</strong> "ErP Ready", "EuP 2013", or "Deep Sleep". Those settings cut power to the network card when shut down.</li>
+    </ul>
+
+    <h3>2. Operating system settings</h3>
+    <ul>
+      <li><strong>Windows:</strong> in <em>Device Manager &rarr; Network adapters &rarr; Properties</em>, enable <em>Allow this device to wake the computer</em> and <em>Only allow a magic packet to wake the computer</em> under Power Management, and enable <em>Wake on Magic Packet</em> (plus <em>Shutdown Wake-On-Lan</em> if listed) under Advanced. To wake from full shutdown, disable <em>Turn on fast startup</em> in Control Panel Power Options.</li>
+      <li><strong>Linux:</strong> check <code>sudo ethtool &lt;iface&gt; | grep Wake-on</code> (<code>g</code> means magic packet enabled). Make it persistent in NetworkManager with <code>sudo nmcli connection modify "&lt;name&gt;" 802-3-ethernet.wake-on-lan magic</code>, or set <code>WakeOnLan=magic</code> under <code>[Link]</code> in a systemd <code>.link</code> file.</li>
+      <li><strong>macOS:</strong> enable <em>Wake for network access</em> in System Settings &rarr; Battery or Energy. Macs wake from sleep this way, not from full shutdown (not yet verified with WakeBox).</li>
+    </ul>
+
+    <h3>3. Find the wired MAC address</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>System</th><th>Command</th><th>Look for</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Windows</td><td><code>getmac /v</code> or <code>ipconfig /all</code></td><td>Physical Address of the Ethernet adapter</td></tr>
+          <tr><td>Linux</td><td><code>ip link</code></td><td><code>link/ether</code> under the wired interface</td></tr>
+          <tr><td>macOS</td><td><code>ifconfig en0 | grep ether</code></td><td>The <code>ether</code> address (interface name may vary)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Symptom</th><th>What to check</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Browser cannot open USB port</td><td>Use a USB data cable (not charge-only), close any serial monitor or installer dialog, and use HTTPS in a desktop browser with Web Serial.</td></tr>
+          <tr><td>Board not in setup mode / timeout</td><td>Hold <strong>BOOT</strong> for 10 seconds and release it, then retry.</td></tr>
+          <tr><td>Dashboard says Offline</td><td>Confirm the board has continuous USB power, is within 2.4 GHz Wi-Fi range, and shows the 2-second heartbeat LED flash.</td></tr>
+          <tr><td>Delivered, but PC stays asleep</td><td>Check the wired MAC address, BIOS ErP/Deep Sleep, OS WoL settings, and guest Wi-Fi/VLAN isolation. On Linux, test packet arrival while awake with <code>sudo tcpdump -ni &lt;iface&gt; udp port 9</code> (expect 3 packets per wake).</td></tr>
+          <tr><td>Dashboard returns 404 after recovery</td><td>Old links are intentionally revoked on recovery. Open the replacement link saved at the end of recovery.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="self-hosting">Self-hosting and source code</h2>
+    <p>The relay is a single Go binary with an embedded SQLite database, web UI, and firmware installer. Because the firmware pins <strong>ISRG Root X1</strong>, self-hosted relays need a public HTTPS address with a Let's Encrypt certificate (directly or behind nginx/Caddy).</p>
+    <p>Full setup instructions, systemd units, backup scripts, and source code are available in the <a href="https://github.com/klnstprx/wakebox" rel="noopener">WakeBox repository on GitHub</a> (see <a href="https://github.com/klnstprx/wakebox/blob/main/docs/SELF-HOSTING.md" rel="noopener">docs/SELF-HOSTING.md</a>).</p>
+  </section>
+</main>
+{{end}}
