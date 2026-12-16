@@ -47,6 +47,10 @@ The relay is a single Go binary with an embedded SQLite database, web UI, and fi
 
 Further reading: [Quickstart](docs/QUICKSTART.md), [Wake-on-LAN setup](docs/WAKE-ON-LAN.md), [Self-hosting](docs/SELF-HOSTING.md), [Security model](docs/SECURITY.md), [Operator reference](docs/USAGE.md), [Roadmap](docs/ROADMAP.md).
 
+## Support
+
+WakeBox is free and open source. If it's useful to you, you can [support development and hosting via GitHub Sponsors](https://github.com/sponsors/klnstprx).
+
 ## License
 
 WakeBox's own code is [MIT licensed](LICENSE). Bundled assets and dependencies retain their [own licenses](THIRD_PARTY_NOTICES.md); firmware distribution has [additional requirements](firmware/THIRD_PARTY_NOTICES.md).
