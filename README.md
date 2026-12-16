@@ -1,52 +1,52 @@
 # WakeBox
 
-Wake your computers from anywhere using an ESP32 and a private web link.
+Wake your home PC or server from anywhere using a $5 ESP32 and a private browser link. No account, no app, and no port forwarding.
 
-Live hosted pilot: <https://wakebox.tech> ([setup](https://wakebox.tech/setup), [docs](https://wakebox.tech/docs)).
+- **Hosted pilot (invite-only):** <https://wakebox.tech> ([setup](https://wakebox.tech/setup), [docs](https://wakebox.tech/docs))
+- **Self-hosted:** [run your own relay](docs/SELF-HOSTING.md)
 
-Bring your own ESP32. The hosted relay is free and invite-only during the pilot; payments and product accounts are not implemented. You can also [run your own relay](docs/SELF-HOSTING.md) (its server setup is tested, though not yet together with a board).
+## How it works
 
-**Current status:** the invite-only hosted pilot is live at `wakebox.tech`, and all physical board checks for `esp32dev` (browser flashing, USB pairing handoff, protected setup portal, off-LAN Linux PC wake, Wi-Fi changes, USB auto-recovery, power-loss interruption, settings-preserving updates, and two-board isolation) pass. Automated relay tests, `govulncheck`, and CI firmware relinking checks pass. Daily local SQLite backups are pulled nightly to an off-site NAS over Tailscale, and restore drills from both local and off-site copies passed.
+```text
+Browser / phone ──HTTPS──▶ Relay ◀──outbound poll── ESP32 ──LAN UDP:9──▶ Home PCs
+```
 
-## Get started
+- **No port forwarding:** the ESP32 keeps an outbound HTTPS long-poll open to the relay.
+- **One board covers your whole LAN:** add as many Ethernet machines as you want on the same network. A second board is only needed for a second location.
+- **No accounts or passwords:** setup gives you a private `/d/...` dashboard URL you can bookmark or add to your phone's home screen.
+- **Wi-Fi credentials stay local:** you enter your home Wi-Fi password only inside the board's temporary `192.168.4.1` portal, never on the relay website.
 
-- [Quickstart](docs/QUICKSTART.md): flash the firmware, pair over USB, and wake a computer.
-- [Preparing a computer for Wake-on-LAN](docs/WAKE-ON-LAN.md): BIOS/OS settings and finding the wired MAC address.
-- [Self-hosting a relay](docs/SELF-HOSTING.md): run your own relay instead of the hosted one.
+## Quick start
+
+1. Enable Wake-on-LAN in your computer's BIOS/UEFI and OS, and note its wired MAC address ([Wake-on-LAN guide](docs/WAKE-ON-LAN.md)).
+2. Open [wakebox.tech/setup](https://wakebox.tech/setup) (or your own relay's `/setup`) in a desktop browser with Web Serial and flash the firmware over USB.
+3. Pair the board with your invite code over USB, then join its temporary `WakeBox-...` Wi-Fi to save your home 2.4 GHz network.
+4. Save your private dashboard link, add your computer's MAC address, and wake it from anywhere.
+
+See [docs/QUICKSTART.md](docs/QUICKSTART.md) for the full walkthrough.
 
 ## Supported hardware
 
-- **Tested board:** classic ESP32 development board with an ESP32-D0WD-V3 chip, 4 MB flash, and a CP210x USB-to-serial chip (PlatformIO `esp32dev`).
-- **Experimental board:** ESP32-S3 (`esp32s3-cdc` for native USB-CDC and `esp32s3-uart` for USB-to-UART bridge boards, 4 MB DIO layout). Both compile and pass relinking checks in CI, though they have not yet been hardware-tested.
+- **Tested:** classic ESP32 development boards with an ESP32-D0WD-V3 chip, 4 MB flash, and a CP210x USB bridge (PlatformIO `esp32dev`).
+- **Experimental:** ESP32-S3 (`esp32s3-cdc` for native USB-CDC and `esp32s3-uart` for USB-to-UART bridge boards, 4 MB DIO layout). Both build in CI and are available in the web installer, though hardware testing is still in progress.
 - **Other chips:** ESP32-S2 and C3 boards need a separate build.
 
-### Other boards
+If you get WakeBox running on another board, open an issue with the board model, chip revision, USB bridge, and browser version.
 
-If you get WakeBox running on another board (including ESP32-S3), or a different board fails in a way that looks fixable, please open an issue with the board name, chip revision and USB chip, the browser you used, and what worked. Pull requests that add a tested board configuration are welcome.
+## Self-hosting
 
-## Plan and documentation
+The relay is a single Go binary with an embedded SQLite database, web UI, and firmware installer. Self-hosting requires a public domain with a Let's Encrypt certificate (the firmware trusts ISRG Root X1). See [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md) for installation, systemd units, and backups.
 
-- [Product decisions](docs/DESIGN.md): scope, users, funding, and boundaries.
-- [DIY release roadmap](docs/ROADMAP.md): ordered phases and completion criteria.
-- [Architecture](docs/ARCHITECTURE.md): current behavior and design.
-- [Security](docs/SECURITY.md): current protections and enrollment requirements.
-- [Usage and deployment](docs/USAGE.md): browser setup, verification record, and operator reference.
-- [Public release](docs/RELEASE.md): release artifacts, verification, and publication steps.
+## Documentation and layout
 
-The older `docs/SLICE*_PLAN.md` files preserve implementation history. Use the roadmap for new work; historical status labels are not current status.
+| Directory | Purpose |
+|---|---|
+| [`firmware/`](firmware/README.md) | PlatformIO / Arduino firmware (`esp32dev`, `esp32s3-cdc`, `esp32s3-uart`), captive portal, USB pairing, HTTPS polling, and WoL |
+| [`relay/`](relay/README.md) | Go + SQLite + HTMX relay server, embedded web installer, private dashboards, and CLI tools |
+| `deploy/` | Systemd units, Cloudflare firewall helper, privacy config, and backup scripts |
 
-## Repository layout
+Further reading: [Quickstart](docs/QUICKSTART.md), [Wake-on-LAN setup](docs/WAKE-ON-LAN.md), [Self-hosting](docs/SELF-HOSTING.md), [Security model](docs/SECURITY.md), [Operator reference](docs/USAGE.md), [Roadmap](docs/ROADMAP.md).
 
-| Directory | Purpose | Current state |
-|---|---|---|
-| [firmware](firmware/README.md) | PlatformIO / Arduino ESP32 firmware | Multi-target (`esp32dev`, experimental `esp32s3-cdc`/`esp32s3-uart`), protected Wi-Fi portal, USB pairing handoff, durable enrollment/recovery, HTTPS polling, WoL, LEDs, and BOOT setup |
-| [relay](relay/README.md) | Go + SQLite + HTMX dashboard | Browser installer, enrollment/recovery, private dashboards, multi-target wake, `/docs`, limits, and operator administration |
-| `deploy/` | Service, deployment, firewall, backup scripts | Live relay, privacy notice, log retention, and daily backups deployed |
-
-An always-powered ESP32 must share the target's LAN broadcast domain. The target needs Wake-on-LAN enabled. The dashboard reports ESP32 presence and relay handoff, not confirmed target power status.
-
-## Next milestone
-
-Collect external pilot feedback (including ESP32-S3 community reports), test self-hosting with a real Let's Encrypt certificate and board, and review monthly hosting costs against voluntary contributions.
+## License
 
 WakeBox's own code is [MIT licensed](LICENSE). Bundled assets and dependencies retain their [own licenses](THIRD_PARTY_NOTICES.md); firmware distribution has [additional requirements](firmware/THIRD_PARTY_NOTICES.md).
