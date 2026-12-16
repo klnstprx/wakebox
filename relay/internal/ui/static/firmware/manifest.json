@@ -1,6 +1,6 @@
 {
   "name": "WakeBox",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,
   "builds": [
@@ -8,10 +8,32 @@
       "chipFamily": "ESP32",
       "improv": false,
       "parts": [
-        { "path": "wakebox-0.5.0-bootloader.bin", "offset": 4096 },
-        { "path": "wakebox-0.5.0-partitions.bin", "offset": 32768 },
-        { "path": "wakebox-0.5.0-boot-app0.bin", "offset": 57344 },
-        { "path": "wakebox-0.5.0-firmware.bin", "offset": 65536 }
+        { "path": "wakebox-0.5.1-bootloader.bin", "offset": 4096 },
+        { "path": "wakebox-0.5.1-partitions.bin", "offset": 32768 },
+        { "path": "wakebox-0.5.1-boot-app0.bin", "offset": 57344 },
+        { "path": "wakebox-0.5.1-firmware.bin", "offset": 65536 }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-S3",
+      "improv": false,
+      "serialType": "cdc",
+      "parts": [
+        { "path": "wakebox-0.5.1-esp32s3-cdc-bootloader.bin", "offset": 0 },
+        { "path": "wakebox-0.5.1-esp32s3-cdc-partitions.bin", "offset": 32768 },
+        { "path": "wakebox-0.5.1-esp32s3-cdc-boot-app0.bin", "offset": 57344 },
+        { "path": "wakebox-0.5.1-esp32s3-cdc-firmware.bin", "offset": 65536 }
+      ]
+    },
+    {
+      "chipFamily": "ESP32-S3",
+      "improv": false,
+      "serialType": "uart",
+      "parts": [
+        { "path": "wakebox-0.5.1-esp32s3-uart-bootloader.bin", "offset": 0 },
+        { "path": "wakebox-0.5.1-esp32s3-uart-partitions.bin", "offset": 32768 },
+        { "path": "wakebox-0.5.1-esp32s3-uart-boot-app0.bin", "offset": 57344 },
+        { "path": "wakebox-0.5.1-esp32s3-uart-firmware.bin", "offset": 65536 }
       ]
     }
   ]

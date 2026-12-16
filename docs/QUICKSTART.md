@@ -7,9 +7,10 @@ Plan for about 20 minutes, plus the one-time computer setup.
 
 - **An ESP32 board.** Tested: a classic ESP32 development board with an
   ESP32-D0WD-V3 chip, 4 MB flash and a CP210x USB chip (the common "ESP32
-  DevKit" style, PlatformIO `esp32dev`). Other boards with the original ESP32
-  chip may work but are untested; ESP32-S2/S3/C3 boards need a different build.
-  If you get another board working, please [tell us](../README.md#other-boards).
+  DevKit" style, PlatformIO `esp32dev`). Experimental builds are also provided
+  for ESP32-S3 (`esp32s3-cdc` for native USB and `esp32s3-uart` for UART
+  bridge boards); ESP32-S2/C3 boards need a separate build. If you get another
+  board working, please [tell us](../README.md#other-boards).
 - **A USB data cable** (some cables only charge) and a permanent USB power supply
   for the board.
 - **A desktop browser with Web Serial** (such as Chrome, Edge, or Firefox 161+).

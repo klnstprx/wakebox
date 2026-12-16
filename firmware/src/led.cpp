@@ -14,8 +14,18 @@ void setLedMode(LedMode m) {
   ledModeStart = millis();
 }
 
+static void setLedOutput(bool on) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(RGB_BUILTIN)
+  neopixelWrite(RGB_BUILTIN, 0, 0, on ? 16 : 0);
+#else
+  digitalWrite(LED_PIN, on ? HIGH : LOW);
+#endif
+}
+
 static void ledTask(void *) {
+#if !(defined(CONFIG_IDF_TARGET_ESP32S3) && defined(RGB_BUILTIN))
   pinMode(LED_PIN, OUTPUT);
+#endif
   for (;;) {
     unsigned long now = millis();
     bool on = false;
@@ -50,7 +60,7 @@ static void ledTask(void *) {
         break;
       }
     }
-    digitalWrite(LED_PIN, on ? HIGH : LOW);
+    setLedOutput(on);
     vTaskDelay(pdMS_TO_TICKS(20));
   }
 }

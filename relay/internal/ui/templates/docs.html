@@ -25,7 +25,8 @@
 
     <h2 id="hardware">Supported hardware and LED status</h2>
     <ul>
-      <li><strong>Tested board:</strong> classic ESP32 development board matching the <code>esp32dev</code> target (ESP32-D0WD-V3, 4 MB flash, CP210x USB bridge). Other classic ESP32 boards may work, though ESP32-S2, S3, and C3 chips need a separate build.</li>
+      <li><strong>Tested board:</strong> classic ESP32 development board matching the <code>esp32dev</code> target (ESP32-D0WD-V3, 4 MB flash, CP210x USB bridge).</li>
+      <li><strong>Experimental board:</strong> ESP32-S3 boards with 4 MB+ flash (both native USB-CDC and UART-bridge builds are served automatically by the web installer; not yet hardware-verified). ESP32-S2 and C3 chips still need separate builds.</li>
       <li><strong>Power:</strong> plug the board into a wall USB adapter or an always-on router USB port. A USB port on the PC itself usually loses power when the PC turns off.</li>
       <li><strong>Wi-Fi:</strong> 2.4 GHz only (ESP32 radios do not support 5 GHz).</li>
       <li><strong>Manual download mode (some dev boards):</strong> if flashing fails to connect or serial shows garbage right after upload, hold <strong>BOOT</strong>, tap <strong>EN</strong>, and release <strong>BOOT</strong> to enter download mode, then tap <strong>EN</strong> once after flashing completes.</li>
@@ -68,13 +69,13 @@
     </ul>
 
     <h3>Command-line flashing fallback</h3>
-    <p>If you prefer flashing outside the browser, download the four binary parts and <code>SHA256SUMS</code> from the <a href="https://github.com/klnstprx/wakebox/releases" rel="noopener">GitHub release</a>, verify checksums, and run:</p>
+    <p>If you prefer flashing outside the browser, download the four binary parts and <code>SHA256SUMS</code> from the <a href="https://github.com/klnstprx/wakebox/releases" rel="noopener">GitHub release</a>, verify checksums, and run (for classic ESP32):</p>
     <pre><code>esptool.py --chip esp32 --baud 460800 write_flash \
-  0x1000 wakebox-0.5.0-bootloader.bin \
-  0x8000 wakebox-0.5.0-partitions.bin \
-  0xe000 wakebox-0.5.0-boot-app0.bin \
-  0x10000 wakebox-0.5.0-firmware.bin</code></pre>
-    <p>Add <code>esptool.py --chip esp32 erase_flash</code> beforehand only for a clean first install or deliberate reset.</p>
+  0x1000 wakebox-0.5.1-bootloader.bin \
+  0x8000 wakebox-0.5.1-partitions.bin \
+  0xe000 wakebox-0.5.1-boot-app0.bin \
+  0x10000 wakebox-0.5.1-firmware.bin</code></pre>
+    <p>For ESP32-S3, flash the <code>esp32s3-cdc</code> (native USB) or <code>esp32s3-uart</code> (USB-to-UART bridge) parts with <code>--chip esp32s3</code> and the bootloader at offset <code>0x0</code>. Add <code>erase_flash</code> beforehand only for a clean first install or deliberate reset.</p>
 
     <h2 id="wol">Preparing a computer for Wake-on-LAN</h2>
     <p>WakeBox sends standard magic packets, so the target computer must be configured once to listen for them.</p>
