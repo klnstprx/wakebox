@@ -155,6 +155,17 @@ A payment system is a separate scope decision.
 - Target-specific wake-only links with independent revocation for friends.
 - Signed remote updates with a reviewed trust and recovery design.
 - Additional boards and improved target troubleshooting/discovery.
+- Optional front-panel power control: wire the board to the motherboard's
+  front-panel header through optocouplers (e.g. PC817), so the board is
+  electrically isolated from the PC. A short press on `PWR_SW` powers on; a
+  ~5 s hold forces off. Reading the `PWR_LED` header reports whether the PC is
+  actually on. This covers what Wake-on-LAN cannot: a frozen OS, and power
+  states where the NIC is not armed (e.g. after an unclean shutdown or AC
+  loss). It does not help when the PSU has latched off after a protection trip
+  with mains still present; that needs mains cycling. Motivated by a
+  2026-11-20 unclean desktop shutdown (freeze or power loss; cause unknown):
+  the ESP32 delivered two wakes but the PC stayed down. Needs a new relay command, wiring docs, and a decision on who
+  may force power off.
 - Required relay payments if contributions do not meet the cost goal.
 
 Hardware sales, desktop agents, native apps, fleet management, and general LAN
