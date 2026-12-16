@@ -12,19 +12,22 @@ the physical verification record below.
 
 1. Obtain an invite from the relay operator before flashing. For the hosted
    pilot, request one at `https://wakebox.tech/#request-access`. Open the relay's
-   `/setup` page, enter the invite, and connect the ESP32 by USB.
-2. Select **Connect and install**. On a first installation, choose erase. For a
-   firmware update, preserve settings unless you intentionally want a new
-   device and will recreate its targets.
-3. Close the installer dialog and select **Read setup details**. Copy the setup
-   network and random password shown by the board.
-4. Select **Register this board** and copy the setup code.
-5. Join the board's protected Wi-Fi, open `http://192.168.4.1/`, enter home
-   Wi-Fi credentials, and paste the setup code.
-6. Reconnect the computer to its normal network and return to the original tab.
+   `/setup` page on the **New board** tab and connect the ESP32 by USB.
+2. Select **Connect and install**. On a first installation, choose erase. When
+   installation finishes, click **Done**. For a firmware update, use the
+   **Update firmware** tab and leave erase unchecked unless you intentionally
+   want a new device and will recreate its targets.
+3. In step 2, enter your invite code and select **Pair this board**. Setup reads
+   the board's temporary Wi-Fi network and password over USB and sends the relay
+   pairing code directly to the board. (If talking to older `0.4.x` firmware, it
+   shows a `WB1.` pairing code to copy manually.)
+4. Join the board's temporary `WakeBox-...` Wi-Fi shown in step 3, open
+   `http://192.168.4.1/`, choose your home 2.4 GHz Wi-Fi, enter its password,
+   and save.
+5. Reconnect the computer to its normal network and return to the original tab.
    The tab keeps pending state in `sessionStorage` and shows the private
    dashboard link when redemption completes.
-7. Save that link, add a target label and MAC, and test from outside the home
+6. Save that link, add a target label and MAC, and test from outside the home
    network.
 
 Do not close the original setup tab before saving the dashboard link. The owner
@@ -34,15 +37,19 @@ value.
 ## Recovery and Wi-Fi changes
 
 Hold BOOT for ten seconds, then release it. The board starts a new protected
-30-minute setup session without clearing saved Wi-Fi or relay credentials. Read
-the new setup network/password over USB.
+30-minute setup session without clearing saved Wi-Fi or relay credentials.
+Open `/setup` and switch to **Recover / Wi-Fi**.
 
-- **Change Wi-Fi** replaces only the network name and password. Dashboard links,
-  targets, polling token, and recovery secret remain valid.
-- **Recover access** starts from the relay's `/setup` page. Confirm that every
-  old dashboard link will stop working, create a recovery code, and submit it in
-  the board portal. Recovery preserves targets and Wi-Fi, rotates the polling
-  token, and creates one replacement owner link.
+- **Change Wi-Fi** replaces only the network name and password. Select
+  **Show board Wi-Fi details**, join the temporary network, open
+  `http://192.168.4.1/`, and save the new Wi-Fi. Dashboard links, targets,
+  polling token, and recovery secret remain valid.
+- **Recover access** confirms that every old dashboard link will stop working,
+  creates a recovery code, and sends it to the board over USB. When the board
+  already has saved Wi-Fi credentials, it restarts onto that network and
+  completes recovery automatically without switching Wi-Fi. Recovery preserves
+  targets and Wi-Fi, rotates the polling token, and creates one replacement
+  owner link.
 
 A full flash erase deletes the board's recovery secret. Register it as a new
 device afterward and recreate targets; old target rows stay associated with the
@@ -55,10 +62,10 @@ by the browser installer, verify checksums, then run:
 
 ```sh
 esptool.py --chip esp32 --baud 460800 write_flash \
-  0x1000 wakebox-0.4.3-bootloader.bin \
-  0x8000 wakebox-0.4.3-partitions.bin \
-  0xe000 wakebox-0.4.3-boot-app0.bin \
-  0x10000 wakebox-0.4.3-firmware.bin
+  0x1000 wakebox-0.5.0-bootloader.bin \
+  0x8000 wakebox-0.5.0-partitions.bin \
+  0xe000 wakebox-0.5.0-boot-app0.bin \
+  0x10000 wakebox-0.5.0-firmware.bin
 ```
 
 Add `erase_flash` before `write_flash` only for a deliberate full erase.

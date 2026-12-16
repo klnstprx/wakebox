@@ -54,7 +54,9 @@ verification as the normal self-hosting path.
 - Atomically redeem credentials and define retries after interrupted requests
   without reopening completed enrollment to takeover.
 - Keep Wi-Fi credentials local. Document setup AP and USB/local transfer
-  protections, including nearby-user exposure during setup.
+  protections, including nearby-user exposure during setup. USB setup sends only
+  the relay pairing code (`WB1.`) while a setup session is active; home Wi-Fi
+  credentials are entered only inside the board's local portal.
 - Require a single-use invite for registration. Also bound enrollment by IP and
   total service capacity, expire abandoned records, cap persistent resource
   creation and concurrent polls, and provide an operator enrollment-disable

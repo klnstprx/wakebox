@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  WAKEBOX_VERSION: "0.5.0"
+
 permissions:
   contents: read
 
@@ -26,12 +29,12 @@ jobs:
           fi
       - name: Package firmware relinking materials
         run: |
-          python3 firmware/scripts/package_relinking_kit.py --verbose-log "$RUNNER_TEMP/firmware-build.log" --output firmware/dist/wakebox-0.4.3-relinking-kit.tar.gz
+          python3 firmware/scripts/package_relinking_kit.py --verbose-log "$RUNNER_TEMP/firmware-build.log" --output "firmware/dist/wakebox-${WAKEBOX_VERSION}-relinking-kit.tar.gz"
       - name: Verify firmware checksums and relinking
         run: |
           (cd firmware/dist && sha256sum --check --quiet SHA256SUMS)
           mkdir -p "$RUNNER_TEMP/firmware-relink"
-          tar -xzf firmware/dist/wakebox-0.4.3-relinking-kit.tar.gz -C "$RUNNER_TEMP/firmware-relink"
+          tar -xzf "firmware/dist/wakebox-${WAKEBOX_VERSION}-relinking-kit.tar.gz" -C "$RUNNER_TEMP/firmware-relink"
           export PATH="$HOME/.platformio/packages/toolchain-xtensa-esp32/bin:$PATH"
           cd "$RUNNER_TEMP/firmware-relink/wakebox-relinking-kit"
           sha256sum --check --quiet SHA256SUMS
@@ -39,7 +42,7 @@ jobs:
           cmp build/firmware.elf relinked/firmware.elf
       - uses: actions/upload-artifact@v4
         with:
-          name: wakebox-esp32dev-0.4.3
+          name: wakebox-esp32dev-${{ env.WAKEBOX_VERSION }}
           path: firmware/dist/
           retention-days: 90
           if-no-files-found: error
@@ -83,7 +86,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: wakebox-esp32dev-0.4.3
+          name: wakebox-esp32dev-${{ env.WAKEBOX_VERSION }}
           path: relay/internal/ui/static/firmware
 
       - name: Cross-compile production binary
@@ -101,13 +104,13 @@ jobs:
         run: |
           go run github.com/google/go-licenses/v2@v2.0.1 save ./cmd/relay --ignore wakebox/relay --save_path dist/licenses
           go run github.com/google/go-licenses/v2@v2.0.1 report ./cmd/relay --ignore wakebox/relay > dist/licenses.csv
-          python3 scripts/package_release.py --version 0.4.3 --binary relay-linux-amd64 --licenses dist/licenses --license-report dist/licenses.csv --go-license "$(go env GOROOT)/LICENSE" --output-dir dist
+          python3 scripts/package_release.py --version "$WAKEBOX_VERSION" --binary relay-linux-amd64 --licenses dist/licenses --license-report dist/licenses.csv --go-license "$(go env GOROOT)/LICENSE" --output-dir dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: relay-linux-amd64
           path: |
-            relay/dist/wakebox-0.4.3-linux-amd64.tar.gz
+            relay/dist/wakebox-${{ env.WAKEBOX_VERSION }}-linux-amd64.tar.gz
             relay/dist/SHA256SUMS
           retention-days: 90
           if-no-files-found: error
