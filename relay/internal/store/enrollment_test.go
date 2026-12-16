@@ -106,3 +106,46 @@ func TestLegacyDeviceRecordRemainsButCannotAuthenticate(t *testing.T) {
 		t.Fatalf("legacy authenticated: %v", err)
 	}
 }
+
+func TestDeleteDevice_WithCompletedEnrollmentReceipt(t *testing.T) {
+	s, err := store.New(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now().UTC()
+	if _, err := createInvited(t, s, store.CreateEnrollmentParams{
+		ID:                  "enr-delete",
+		Purpose:             "register",
+		OwnerSecretHash:     auth.HashToken("owner"),
+		SetupSecretHash:     auth.HashToken("setup"),
+		ClientIP:            "127.0.0.1",
+		Now:                 now,
+		ExpiresAt:           now.Add(30 * time.Minute),
+		RegistrationEnabled: true,
+		Limits:              store.DefaultEnrollmentLimits(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const devID = "WB-delete00000001"
+	if _, err := s.RedeemEnrollment(store.RedeemEnrollmentParams{
+		ID:                 "enr-delete",
+		Purpose:            "register",
+		SetupSecretHash:    auth.HashToken("setup"),
+		DeviceID:           devID,
+		PollingTokenHash:   auth.HashToken("poll"),
+		RecoverySecretHash: auth.HashToken("rec"),
+		Now:                now,
+		ReceiptExpiresAt:   now.Add(24 * time.Hour),
+		Limits:             store.DefaultEnrollmentLimits(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := s.DeleteDevice(devID)
+	if err != nil || !deleted {
+		t.Fatalf("DeleteDevice = (%v, %v), want (true, nil)", deleted, err)
+	}
+	if _, err := s.GetDeviceByID(devID); err != store.ErrNotFound {
+		t.Fatalf("device still exists after delete: %v", err)
+	}
+}

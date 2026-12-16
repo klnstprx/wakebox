@@ -110,16 +110,29 @@ func (s *Store) TouchLastSeen(deviceID string, now time.Time) error {
 	return err
 }
 
-// DeleteDevice removes a device by id. Bookmarks and targets owned by the
-// device are wiped by the ON DELETE CASCADE on their device_id foreign keys.
-// Returns (true, nil) on success, (false, nil) if no row matched.
+// DeleteDevice removes a device by id, clearing any completed enrollment
+// receipts referencing it first so deletion works within the 24-hour receipt
+// window. Bookmarks and targets owned by the device are wiped by ON DELETE
+// CASCADE. Returns (true, nil) on success, (false, nil) if no row matched.
 func (s *Store) DeleteDevice(id string) (bool, error) {
-	res, err := s.db.Exec(`DELETE FROM devices WHERE id = ?`, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`DELETE FROM enrollments WHERE device_id = ?`, id); err != nil {
+		return false, err
+	}
+	res, err := tx.Exec(`DELETE FROM devices WHERE id = ?`, id)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	return n > 0, nil
